@@ -1,0 +1,22 @@
+Interview: 06
+Interviewee: Daan de Vries
+Role: Freelance software developer
+Segment: Developer
+Experience: 11 years freelancing
+Location: Utrecht, Netherlands
+Date: 2026-11-20
+Redact:
+---
+Interviewer: Hi Daan, thanks for your time. How do you handle invoicing today?
+Daan: I use an invoicing tool, about twelve euros a month. It creates the invoice from my hours and sends it. It also has automatic reminders.
+Interviewer: How do the automatic reminders work for you?
+Daan: I switched them off two years ago. A client called me, a bit offended, because she got a reminder on the morning the payment was due, and she had already paid. It made me look like I didn't trust her.
+Interviewer: What do you do instead?
+Daan: I look at the overdue list once a week and write a short personal email. Something like "Hi, just checking the invoice reached the right person." Most of the time that's all it takes.
+Interviewer: How often are clients late?
+Daan: Maybe one in five invoices is a bit late, a week or two. It's not a big problem for me anymore. I have a buffer, and most of my clients are long-term.
+Interviewer: Was it different at the start of your career?
+Daan: Completely. In my first years I had no buffer, no contract, and I was afraid to ask for money. I think new freelancers have it much harder.
+Interviewer: What is the most annoying part of running your business today?
+Daan: Probably quoting. Estimating a project takes me hours, and if I get it wrong I lose money or the client argues about the bill later.
+Interviewer: Thank you, Daan.

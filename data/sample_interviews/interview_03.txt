@@ -1,0 +1,22 @@
+Interview: 03
+Interviewee: Priya Nair
+Role: Freelance copywriter
+Segment: Copywriter
+Experience: 9 years freelancing
+Location: London, United Kingdom
+Date: 2026-11-18
+Redact:
+---
+Interviewer: Thanks for making time, Priya. Can you walk me through how you get paid for a typical project?
+Priya: I send a short contract with a fifty percent deposit, and the rest is due fourteen days after delivery. Honestly, most of my clients pay on time. I've had maybe two late payments in the last year, and both paid within a week after one reminder.
+Interviewer: How did you arrive at that set-up?
+Priya: I learned the hard way in my first two years. A client went bust owing me three thousand pounds. After that I wrote my own contract template and I've used it ever since.
+Interviewer: What takes the most time in the business side of your work?
+Priya: The admin around it. I track hours for six clients in different ways because some pay by the hour and some by the project. Every month-end I spend most of a Sunday putting invoices together and checking the numbers against my time logs.
+Interviewer: Do you use any software for that?
+Priya: I pay for an accounting tool, about fifteen pounds a month. It does the invoices and it sends reminders automatically when something is overdue. I rarely need them, but they're there.
+Interviewer: How do you feel about the reminders it sends?
+Priya: They're fine for big companies, where the invoice goes to an accounts department. For small clients I switch them off and write a personal note, because an automatic email feels cold when you know the person.
+Interviewer: If there were a new tool that focused only on payment reminders, how would you see it?
+Priya: I wouldn't pay for another tool just for reminders. My accounting software already does that. What I would love is something that turns my time logs into invoices without me copying numbers around.
+Interviewer: That's clear. Thank you.

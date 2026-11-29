@@ -1,0 +1,13 @@
+# Local environment and secrets
+.venv/
+.env
+.streamlit/secrets.toml
+
+# Python artefacts
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Runtime cache and outputs (the committed sample cache lives in data/sample_run_cache)
+cache/
+outputs/

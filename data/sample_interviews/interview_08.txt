@@ -1,0 +1,22 @@
+Interview: 08
+Interviewee: Marek Nowak
+Role: Freelance backend developer
+Segment: Developer
+Experience: 7 years freelancing
+Location: Kraków, Poland
+Date: 2026-11-21
+Redact:
+---
+Interviewer: Hi Marek. How do you find clients and get paid?
+Marek: Almost all my work comes through a freelance platform. The client pays into escrow before I start, and the platform releases the money when they approve each milestone. I have never had a late payment there.
+Interviewer: What's the downside?
+Marek: The fees. The platform takes ten to twenty percent depending on the client. Last year that was more than eight thousand euros.
+Interviewer: Have you tried working with clients directly?
+Marek: Twice. The first one paid fine. The second one disappeared after the first invoice, and I never got the money. Since then I stay on the platform for new clients.
+Interviewer: How do you feel about paying for a tool to help with direct clients?
+Marek: If it saved me the platform fee and protected me from clients who disappear, I'd pay for it. But reminders wouldn't help with someone who just stops answering.
+Interviewer: How do you handle the admin side?
+Marek: The platform does the invoices. I export a report for my accountant every quarter. It takes ten minutes.
+Interviewer: What's the hardest part of your work right now?
+Marek: Finding direct clients without the platform. That's the thing I'd most like to change.
+Interviewer: Thanks, Marek.

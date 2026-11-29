@@ -1,0 +1,25 @@
+Interview: 04
+Interviewee: Jonas Becker
+Role: Freelance photographer
+Segment: Photographer
+Experience: 4 years freelancing
+Location: Hamburg, Germany
+Date: 2026-11-19
+Redact:
+---
+Interviewer: Hi Jonas. Could you start by telling me about your clients?
+Jonas: Mostly agencies. They hire me for product shoots and events. The work is good, but agencies pay slowly. Sixty days is normal, ninety isn't rare.
+Interviewer: Can you think of a specific time that caused you trouble?
+Jonas: Last year an agency owed me four invoices at once, around six thousand euros. I had to put new lenses on my credit card and pay the interest.
+Interviewer: How did you get the money in the end?
+Jonas: I called the project manager every week. It felt terrible. I'm a photographer, not a debt collector. In the end I wrote one firm email saying I would charge late fees as written in my terms.
+Interviewer: What happened after that?
+Jonas: They paid within ten days. But I never heard from them again. No new jobs. So I lost a client that brought me maybe a quarter of my work.
+Interviewer: So chasing payments is the worst part of freelancing for you, right?
+Jonas: Yeah, I guess so.
+Interviewer: What do you do now to avoid that?
+Jonas: For new agencies I ask for half upfront. The big ones refuse, so with them I just accept the wait and keep a buffer of two months' costs in my account.
+Interviewer: How do you keep track of open invoices?
+Jonas: My accounting app shows what's overdue. I check it every Monday.
+Interviewer: Thanks, Jonas. Is there a good way to reach you if I have follow-up questions?
+Jonas: Call me on +49 170 0000000, that's easiest.

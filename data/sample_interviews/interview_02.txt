@@ -1,0 +1,24 @@
+Interview: 02
+Interviewee: Tomás Ortega
+Role: Freelance web developer
+Segment: Developer
+Experience: 2 years freelancing
+Location: Valencia, Spain
+Date: 2026-11-18
+Redact:
+---
+Interviewer: Hi Tomás, thanks for joining. Could you tell me about the last time a client paid you late?
+Tomás: The worst one was in spring. I built a landing page for a startup, and the client kept asking for one more change before they would pay. In the end I did eleven rounds of changes.
+Interviewer: Eleven rounds. How did that happen?
+Tomás: I never wrote down what was included. I was new, I was happy to have a client, and I said yes to everything. Each time I sent the invoice, they said almost done, just one more thing.
+Interviewer: Wouldn't automatic reminders have solved that?
+Tomás: Maybe? I don't know. They knew the invoice was there. The problem was that we never agreed what done means.
+Interviewer: How long did it take in the end?
+Tomás: About two and a half months. I worked evenings in a bar for a few weeks because I couldn't pay my share of the flat.
+Interviewer: What do you do differently now?
+Tomás: I ask for thirty percent upfront before I write a line of code, and I split bigger projects into milestones with a payment at each one. Since I started doing that, nobody has been more than a week late.
+Interviewer: How do you send invoices today?
+Tomás: I make them in a free template in Google Docs and export a PDF. It takes me maybe twenty minutes, mostly because I have to look up my old invoices for the numbering.
+Interviewer: Do you pay for any tools for your freelance work?
+Tomás: Only my hosting and a code editor plugin. I don't pay for anything for invoicing. For four or five invoices a month, it doesn't feel worth it.
+Interviewer: Thanks, that's really helpful.

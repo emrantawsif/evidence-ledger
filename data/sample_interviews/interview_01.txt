@@ -1,0 +1,25 @@
+Interview: 01
+Interviewee: Lena Hoffmann
+Role: Freelance brand designer
+Segment: Designer
+Experience: 6 years freelancing
+Location: Berlin, Germany
+Date: 2026-11-17
+Redact: Markus Weber
+---
+Interviewer: Thanks for taking the time, Lena. To start, could you walk me through the last project you invoiced, from the final delivery to getting paid?
+Lena: Sure. The last big one was a rebrand for a small architecture firm. I delivered the final files at the end of August and sent the invoice the same day. The payment came in on the fourteenth of November.
+Interviewer: What happened in between?
+Lena: Mostly silence. My contact there, Markus Weber, kept saying the invoice was with accounting. I sent three emails and one very polite WhatsApp. Every time I wrote, I rewrote the message twice because I didn't want to sound angry.
+Interviewer: How did the wait affect you?
+Lena: It was about a third of my income for that quarter, so I moved money from my tax savings to pay rent in October. That's the part that scares me, because then the tax bill comes and the money isn't there.
+Interviewer: How do you keep track of who owes you what today?
+Lena: A spreadsheet. One column for the invoice date, one for the due date, and I colour the row red when it's late. I put a reminder in my calendar for every due date.
+Interviewer: When you look back at that project, was there anything about the agreement itself that played a role?
+Lena: Honestly, yes. We never wrote down how many rounds of feedback were included. They asked for a fourth version of the logo in September, and I think they felt the project wasn't finished, so in their heads the invoice wasn't due yet.
+Interviewer: What did you change after that?
+Lena: Now I send a one-page scope with every quote: what's included, how many revisions, and when I invoice. Clients have to reply "agreed" by email.
+Interviewer: Have you looked for any tools to help with this?
+Lena: I tried an invoicing app last year. It was fine, but I went back to the spreadsheet because I only send about four invoices a month. The tool didn't solve the awkward part, which is the conversation.
+Interviewer: Anything else you'd want me to know?
+Lena: Just that the money stress is real. If you send me a summary, my email is lena.hoffmann@example.com.

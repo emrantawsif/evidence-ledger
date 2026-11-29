@@ -1,0 +1,22 @@
+Interview: 05
+Interviewee: Amélie Laurent
+Role: Freelance UX designer
+Segment: Designer
+Experience: 1.5 years freelancing
+Location: Lyon, France
+Date: 2026-11-19
+Redact:
+---
+Interviewer: Thanks for joining, Amélie. Could you walk me through your last project from start to payment?
+Amélie: It was an app redesign for a small fitness studio. We agreed on a price by phone. Then the owner kept adding screens. First it was eight screens, at the end it was nineteen.
+Interviewer: How did you handle the extra screens?
+Amélie: I didn't, really. I didn't know how to say no without losing the client. When I sent the invoice, she said she wanted to wait until the app developer had checked my files. That took six weeks.
+Interviewer: How do you organise the admin side of your work?
+Amélie: I have a Notion page with all my projects and a template for invoices. I copied it from a YouTube video. It works, but I always forget to update it.
+Interviewer: Would you use an app that sends reminders automatically?
+Amélie: Sure, that sounds useful.
+Interviewer: What would you pay for something like that?
+Amélie: I don't know, maybe five euros a month? I don't pay for any tools at the moment except Figma.
+Interviewer: What would have helped you most on the fitness studio project?
+Amélie: A clear agreement at the start. Something that tells me what to write down before I begin, like how many screens and how many changes. I just didn't know what to ask.
+Interviewer: Thanks a lot, Amélie.
