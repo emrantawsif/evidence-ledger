@@ -56,4 +56,9 @@ The team chose the challenge, approved the idea and the scope, and decides what 
 
 The sample interviews are synthetic. They were written by Claude Code for this project and describe fictional people.
 
-{{VIDEO_DISCLOSURE: add any AI used for the demo video, for example a synthetic voice.}}
+### The demo video
+
+- **Synthetic narration.** The voice is generated locally with Piper, an open-source text-to-speech engine, using the public-domain "Cori" voice (trained on LibriVox recordings). The narration text was written by Claude Code and reviewed by the team.
+- **Automated recording.** The screen recording was made with Playwright, which drives the real app through one complete run of the sample, including both human checkpoints.
+- **Editing.** The video was assembled with ffmpeg by scripts that Claude Code wrote.
+- No paid AI was used to produce the video.

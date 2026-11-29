@@ -42,8 +42,8 @@
 
   <rect x="500" y="308" width="400" height="76" rx="12" class="llm"/>
   <text x="518" y="335" class="box-title">Extract evidence, one call per interview</text>
-  <text x="518" y="357" class="box-text">Pain, workaround, need, spending;</text>
-  <text x="518" y="375" class="box-text">past behaviour or opinion; exact quote</text>
+  <text x="518" y="357" class="box-text">Pain, workaround, need, spending, "not a</text>
+  <text x="518" y="375" class="box-text">problem for me"; behaviour or opinion</text>
 
   <rect x="500" y="412" width="400" height="76" rx="12" class="code"/>
   <text x="518" y="439" class="box-title">Verify every quote word for word</text>
@@ -80,27 +80,28 @@
   <text x="998" y="375" class="box-text">leading or hypothetical questions; their</text>
   <text x="998" y="393" class="box-text">answers count as weaker evidence</text>
 
-  <rect x="980" y="470" width="380" height="186" rx="12" fill="#f8fafc" stroke="#1d4ed8" stroke-width="2"/>
-  <text x="998" y="497" class="box-title">Free models only</text>
-  <text x="998" y="521" class="box-text">gpt-oss-120b on Groq's free tier, with</text>
-  <text x="998" y="541" class="box-text">Qwen 3.8 27B and gpt-oss-20b as fallbacks,</text>
-  <text x="998" y="561" class="box-text">or any OpenAI-compatible endpoint such</text>
-  <text x="998" y="581" class="box-text">as a local Ollama. The client waits out</text>
-  <text x="998" y="601" class="box-text">rate limits, retries invalid replies,</text>
-  <text x="998" y="621" class="box-text">caches answers and logs every call's</text>
-  <text x="998" y="641" class="box-text">tokens for the AI Disclosure Statement.</text>
+  <rect x="980" y="470" width="380" height="206" rx="12" fill="#f8fafc" stroke="#1d4ed8" stroke-width="2"/>
+  <text x="998" y="497" class="box-title">Free open-weight models only</text>
+  <text x="998" y="521" class="box-text">Qwen 3.8 27B reads each interview;</text>
+  <text x="998" y="541" class="box-text">gpt-oss-120b reasons across all of them,</text>
+  <text x="998" y="561" class="box-text">both on Groq's free tier. A local Ollama</text>
+  <text x="998" y="581" class="box-text">works too. The client waits out rate</text>
+  <text x="998" y="601" class="box-text">limits, switches models when a free</text>
+  <text x="998" y="621" class="box-text">quota runs out, retries invalid replies,</text>
+  <text x="998" y="641" class="box-text">caches answers and logs every call's</text>
+  <text x="998" y="661" class="box-text">tokens for the AI Disclosure Statement.</text>
 
   <!-- legend -->
-  <rect x="1000" y="700" width="360" height="176" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
-  <text x="1018" y="727" class="box-title">Legend</text>
-  <rect x="1018" y="742" width="30" height="20" rx="4" class="llm"/>
-  <text x="1060" y="757" class="box-text">Language-model step</text>
-  <rect x="1018" y="774" width="30" height="20" rx="4" class="code"/>
-  <text x="1060" y="789" class="box-text">Deterministic code</text>
-  <rect x="1018" y="806" width="30" height="20" rx="4" class="human"/>
-  <text x="1060" y="821" class="box-text">Human decision</text>
-  <rect x="1018" y="838" width="30" height="20" rx="4" class="data"/>
-  <text x="1060" y="853" class="box-text">Input data</text>
+  <rect x="1000" y="712" width="360" height="176" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="1018" y="739" class="box-title">Legend</text>
+  <rect x="1018" y="754" width="30" height="20" rx="4" class="llm"/>
+  <text x="1060" y="769" class="box-text">Language-model step</text>
+  <rect x="1018" y="786" width="30" height="20" rx="4" class="code"/>
+  <text x="1060" y="801" class="box-text">Deterministic code</text>
+  <rect x="1018" y="818" width="30" height="20" rx="4" class="human"/>
+  <text x="1060" y="833" class="box-text">Human decision</text>
+  <rect x="1018" y="850" width="30" height="20" rx="4" class="data"/>
+  <text x="1060" y="865" class="box-text">Input data</text>
 
   <!-- excluded quotes note -->
   <text x="262" y="428" class="note">Excluded quotes stay visible</text>
