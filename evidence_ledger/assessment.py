@@ -117,12 +117,19 @@ class ThemeAssessor:
         )
         strength = "strong" if is_strong else "moderate" if is_moderate else "weak"
 
+        if behaviour_count == item_count:
+            behaviour_text = f"All {item_count} quotes describe real past behaviour." if item_count != 1 else "The quote describes real past behaviour."
+        elif behaviour_count == 0:
+            behaviour_text = f"None of the {item_count} quotes describes past behaviour; all are opinions." if item_count != 1 else "The quote is an opinion, not past behaviour."
+        else:
+            behaviour_text = f"{behaviour_count} of {item_count} quotes describe real past behaviour; the rest are opinions."
+
         reasons = [
             f"Backed by {interviewee_count} of {total_interviewee_count} interviewees ({', '.join(segment_names) or 'no segment'}).",
-            f"{behaviour_count} of {item_count} quotes describe real past behaviour; the rest are opinions."
+            behaviour_text
         ]
         if led_count:
-            reasons.append(f"{led_count} of {item_count} quotes answer leading or hypothetical questions.")
+            reasons.append(f"{led_count} of {item_count} quotes {'answers' if led_count == 1 else 'answer'} leading or hypothetical questions.")
         if counter_items:
             item_text = "1 item" if len(counter_items) == 1 else f"{len(counter_items)} items"
             interviewee_text = "1 interviewee" if counter_interviewee_count == 1 else f"{counter_interviewee_count} interviewees"

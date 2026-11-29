@@ -50,7 +50,7 @@ class ReportBuilder:
         self.report_parameters = {
             "title": "Evidence Ledger report",
             "quotes_per_theme": 4,
-            "counter_quotes_per_theme": 3
+            "counter_quotes_per_theme": 5
         }
 
 
@@ -316,14 +316,17 @@ class ReportBuilder:
             )
         ]
 
-        live_entries = [trace_entry for trace_entry in analysis_result.trace if not trace_entry.is_cache_hit]
-        model_names = sorted({trace_entry.model_name for trace_entry in analysis_result.trace if trace_entry.is_successful})
+        successful_entries = [trace_entry for trace_entry in analysis_result.trace if trace_entry.is_successful]
+        failed_count = len(analysis_result.trace) - len(successful_entries)
+        cached_count = sum(trace_entry.is_cache_hit for trace_entry in successful_entries)
+        model_names = sorted({trace_entry.model_name for trace_entry in successful_entries})
         total_prompt_tokens = sum(trace_entry.prompt_tokens for trace_entry in analysis_result.trace)
         total_completion_tokens = sum(trace_entry.completion_tokens for trace_entry in analysis_result.trace)
+        fallback_text = f" {failed_count} attempt{'s' if failed_count != 1 else ''} failed and fell back to another model." if failed_count else ""
         lines.append(
-            f"**Models.** {', '.join(model_names) or 'none'}, free tier or open-weight. The analysis used {len(analysis_result.trace)} calls "
-            f"({len(live_entries)} live, {len(analysis_result.trace) - len(live_entries)} from the cache), with {total_prompt_tokens:,} prompt tokens "
-            f"and {total_completion_tokens:,} completion tokens."
+            f"**Models.** {', '.join(model_names) or 'none'}, all open-weight and used for free. The analysis made {len(successful_entries)} successful calls "
+            f"({len(successful_entries) - cached_count} live, {cached_count} replayed from the cache), with {total_prompt_tokens:,} prompt tokens "
+            f"and {total_completion_tokens:,} completion tokens.{fallback_text}"
         )
 
         all_notes = list(analysis_result.analysis_notes) + list(extra_notes)

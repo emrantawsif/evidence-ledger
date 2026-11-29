@@ -95,7 +95,8 @@ def run_analysis(directory: str, output_path: str, client_parameters: dict) -> i
     verified_count = sum(evidence_item.is_verified for evidence_item in analysis_result.evidence)
     print(f"\n{len(interviews)} interviews, {len(analysis_result.evidence)} quotes proposed, {verified_count} verified, {elapsed_seconds:.1f} s.")
     for theme in analysis_result.themes:
-        print(f"  {theme.theme_identifier} [{theme.assessment.strength}, {theme.assessment.interviewee_count} people]: {theme.title}")
+        people_text = "1 person" if theme.assessment.interviewee_count == 1 else f"{theme.assessment.interviewee_count} people"
+        print(f"  {theme.theme_identifier} [{theme.assessment.strength}, {people_text}]: {theme.title}")
     print(f"Leading questions: {len(analysis_result.leading_questions)}")
     for note in analysis_result.analysis_notes:
         print(f"Note: {note}")
@@ -114,6 +115,8 @@ def run_analysis(directory: str, output_path: str, client_parameters: dict) -> i
 
 def main(argument_values: Optional[List[str]] = None) -> int:
 
+    # model output can contain characters that the Windows console code page cannot show
+    sys.stdout.reconfigure(encoding = "utf-8", errors = "replace")
     dotenv.load_dotenv()
     arguments = build_argument_parser().parse_args(argument_values)
     client_parameters = build_client_parameters(arguments = arguments)

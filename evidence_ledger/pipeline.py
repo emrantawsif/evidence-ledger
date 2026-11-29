@@ -27,12 +27,42 @@ def current_timestamp() -> str:
 
 
 
+MODEL_TEXT_REPLACEMENTS = {"‐": "-", "‑": "-", " ": " ", " ": " "}
+NON_PROBLEM_REASON = "The interviewee says this is not a problem for them."
+
+
+
 def normalise_identifier(identifier: str) -> str:
     """
     Normalise an identifier returned by a language model, such as ``[e007]``.
     """
 
     return identifier.strip().strip("[]").strip().upper()
+
+
+
+def normalise_model_text(text: str) -> str:
+    """
+    Replace typographic characters some models emit, such as non-breaking hyphens, with plain ones.
+    """
+
+    for original_character, replacement_character in MODEL_TEXT_REPLACEMENTS.items():
+        text = text.replace(original_character, replacement_character)
+
+    return text.strip()
+
+
+
+def finish_sentence(text: str) -> str:
+    """
+    Normalise model text and make sure it ends like a sentence, so that it reads well when followed by more text.
+    """
+
+    text = normalise_model_text(text)
+    if text and text[-1] not in ".!?…":
+        text += "."
+
+    return text
 
 
 
@@ -67,6 +97,7 @@ class EvidenceLedgerPipeline:
             "maximum_evidence_items_per_interview": 10,
             "minimum_theme_count": 3,
             "maximum_theme_count": 8,
+            "maximum_ungrouped_share": 0.1,
             "quotes_per_theme_in_belief_check": 3,
             "maximum_next_questions": 10,
             "verification_parameters": {},
@@ -148,10 +179,12 @@ class EvidenceLedgerPipeline:
         report_progress("Grouping the verified evidence into themes", (len(interviews) + 1) / step_count)
         themes, ungrouped_evidence_identifiers = self.__group_evidence(verified_evidence = verified_evidence, analysis_notes = analysis_notes)
 
+        evidence_by_identifier = {evidence_item.evidence_identifier: evidence_item for evidence_item in evidence}
+        self.__separate_non_problems(themes = themes, evidence_by_identifier = evidence_by_identifier, analysis_notes = analysis_notes)
+
         report_progress("Looking for counter-evidence", (len(interviews) + 2) / step_count)
         self.__attach_counter_evidence(themes = themes, verified_evidence = verified_evidence, analysis_notes = analysis_notes)
 
-        evidence_by_identifier = {evidence_item.evidence_identifier: evidence_item for evidence_item in evidence}
         total_interviewee_count = len({interview.interviewee_label for interview in interviews})
         total_segment_count = len({interview.segment for interview in interviews})
         for theme in themes:
@@ -364,7 +397,7 @@ class EvidenceLedgerPipeline:
                     supporting_interviewee_count = self.__count_interviewees(themes = supporting_themes, evidence_by_identifier = evidence_by_identifier),
                     contradicting_interviewee_count = self.__count_interviewees(themes = contradicting_themes, evidence_by_identifier = evidence_by_identifier),
                     verdict = self.__decide_belief_verdict(supporting_themes = supporting_themes, contradicting_themes = contradicting_themes),
-                    explanation = belief_mapping.explanation.strip()
+                    explanation = finish_sentence(belief_mapping.explanation)
                 )
             )
 
@@ -430,7 +463,7 @@ class EvidenceLedgerPipeline:
             suggestions.append(
                 schemas.SuggestedQuestion(
                     target_identifier = normalise_identifier(suggested_question.target_identifier),
-                    question = suggested_question.question.strip()
+                    question = normalise_model_text(suggested_question.question)
                 )
             )
 
@@ -477,8 +510,8 @@ class EvidenceLedgerPipeline:
                     segment = interview.segment,
                     kind = extracted_evidence.kind,
                     signal = extracted_evidence.signal,
-                    summary = extracted_evidence.summary.strip(),
-                    quote = extracted_evidence.quote.strip(),
+                    summary = normalise_model_text(extracted_evidence.summary),
+                    quote = normalise_model_text(extracted_evidence.quote),
                     turn_identifier = matched_turn_identifier or extracted_evidence.turn_identifier,
                     verification_status = verification_status
                 )
@@ -543,8 +576,8 @@ class EvidenceLedgerPipeline:
                     interview_identifier = interview.interview_identifier,
                     turn_identifier = turn.turn_identifier,
                     question_text = turn.text,
-                    reason = question_flag.reason.strip(),
-                    neutral_rewrite = question_flag.neutral_rewrite.strip(),
+                    reason = finish_sentence(question_flag.reason),
+                    neutral_rewrite = normalise_model_text(question_flag.neutral_rewrite),
                     detected_by = detected_by
                 )
             )
@@ -606,7 +639,113 @@ class EvidenceLedgerPipeline:
             analysis_notes.append("The theme step failed, so the evidence was grouped by kind (pain, workaround, need, spending) instead.")
             proposed_themes = self.__group_by_kind(verified_evidence = verified_evidence)
 
-        return self.__validate_grouping(proposed_themes = proposed_themes, verified_evidence = verified_evidence, analysis_notes = analysis_notes)
+        themes, ungrouped_identifiers = self.__validate_grouping(proposed_themes = proposed_themes, verified_evidence = verified_evidence, analysis_notes = analysis_notes)
+
+        # weaker models sometimes leave many items out; one repair call places them before the founder sees the themes
+        is_repair_needed = len(ungrouped_identifiers) > self.pipeline_parameters["maximum_ungrouped_share"] * len(verified_evidence)
+        if themes and is_repair_needed:
+            themes, ungrouped_identifiers = self.__regroup_left_out_evidence(
+                themes = themes,
+                left_out_identifiers = ungrouped_identifiers,
+                verified_evidence = verified_evidence,
+                analysis_notes = analysis_notes
+            )
+
+        if ungrouped_identifiers:
+            analysis_notes.append(f"{len(ungrouped_identifiers)} verified items are in no theme; they are listed separately.")
+
+        return themes, ungrouped_identifiers
+
+
+    def __regroup_left_out_evidence(
+            self,
+            themes: List[schemas.Theme],
+            left_out_identifiers: List[str],
+            verified_evidence: List[schemas.EvidenceItem],
+            analysis_notes: List[str]
+    ) -> Tuple[List[schemas.Theme], List[str]]:
+
+        evidence_by_identifier = {evidence_item.evidence_identifier: evidence_item for evidence_item in verified_evidence}
+
+        try:
+            regrouping_reply = self.language_model_client.complete_json(
+                step_name = "regrouping",
+                reply_model = schemas.RegroupingReply,
+                **prompts.build_regrouping_prompts(
+                    themes = themes,
+                    left_out_items = [evidence_by_identifier[identifier] for identifier in left_out_identifiers]
+                )
+            )
+        except language_model.LanguageModelError:
+            # the repair is optional, including when no API key is set: the items then stay visible as ungrouped
+            analysis_notes.append(f"The grouping step left {len(left_out_identifiers)} items out, and the repair step could not run.")
+            return themes, left_out_identifiers
+
+        theme_by_identifier = {theme.theme_identifier: theme for theme in themes}
+        remaining_identifiers = set(left_out_identifiers)
+        placed_count = 0
+
+        for theme_assignment in regrouping_reply.assignments:
+            identifier = normalise_identifier(theme_assignment.evidence_identifier)
+            theme = theme_by_identifier.get(normalise_identifier(theme_assignment.theme_identifier))
+            if theme is None or identifier not in remaining_identifiers:
+                continue
+            theme.evidence_identifiers.append(identifier)
+            remaining_identifiers.discard(identifier)
+            placed_count += 1
+
+        for proposed_theme in regrouping_reply.new_themes:
+            if len(themes) >= self.pipeline_parameters["maximum_theme_count"]:
+                break
+            valid_identifiers = [
+                identifier
+                for identifier in dict.fromkeys(normalise_identifier(raw_identifier) for raw_identifier in proposed_theme.evidence_identifiers)
+                if identifier in remaining_identifiers
+            ]
+            if not valid_identifiers:
+                continue
+            remaining_identifiers.difference_update(valid_identifiers)
+            placed_count += len(valid_identifiers)
+            themes.append(
+                schemas.Theme(
+                    theme_identifier = f"THEME-{len(themes) + 1}",
+                    title = normalise_model_text(proposed_theme.title) or "Untitled theme",
+                    description = normalise_model_text(proposed_theme.description),
+                    evidence_identifiers = valid_identifiers
+                )
+            )
+
+        analysis_notes.append(f"The grouping step left {len(left_out_identifiers)} items out; a repair step placed {placed_count} of them.")
+        return themes, [identifier for identifier in left_out_identifiers if identifier in remaining_identifiers]
+
+
+    def __separate_non_problems(
+            self,
+            themes: List[schemas.Theme],
+            evidence_by_identifier: Dict[str, schemas.EvidenceItem],
+            analysis_notes: List[str]
+    ):
+
+        for theme in themes:
+            non_problem_identifiers = [
+                identifier
+                for identifier in theme.evidence_identifiers
+                if evidence_by_identifier[identifier].kind == "non_problem"
+            ]
+
+            # a theme made only of "not a problem" statements is a finding of its own and stays intact
+            if not non_problem_identifiers or len(non_problem_identifiers) == len(theme.evidence_identifiers):
+                continue
+
+            theme.evidence_identifiers = [identifier for identifier in theme.evidence_identifiers if identifier not in non_problem_identifiers]
+            theme.counter_evidence.extend(
+                schemas.CounterEvidenceLink(evidence_identifier = identifier, reason = NON_PROBLEM_REASON)
+                for identifier in non_problem_identifiers
+            )
+            analysis_notes.append(
+                f"Moved {len(non_problem_identifiers)} \"not a problem for me\" statement{'s' if len(non_problem_identifiers) != 1 else ''} "
+                f"out of the theme \"{theme.title}\" and into its counter-evidence."
+            )
 
 
     def __group_by_kind(self, verified_evidence: List[schemas.EvidenceItem]) -> List[schemas.ProposedTheme]:
@@ -615,7 +754,8 @@ class EvidenceLedgerPipeline:
             "pain": "Problems interviewees described",
             "workaround": "What interviewees do today",
             "need": "What interviewees want",
-            "spending": "What interviewees already spend"
+            "spending": "What interviewees already spend",
+            "non_problem": "Problems that do not affect some interviewees"
         }
 
         proposed_themes = []
@@ -647,7 +787,7 @@ class EvidenceLedgerPipeline:
         assigned_identifiers = set()
         themes = []
         for proposed_theme in proposed_themes:
-            title = proposed_theme.title.strip() or "Untitled theme"
+            title = normalise_model_text(proposed_theme.title) or "Untitled theme"
             valid_identifiers = []
 
             for raw_identifier in proposed_theme.evidence_identifiers:
@@ -674,15 +814,12 @@ class EvidenceLedgerPipeline:
                 schemas.Theme(
                     theme_identifier = f"THEME-{len(themes) + 1}",
                     title = title,
-                    description = proposed_theme.description.strip(),
+                    description = normalise_model_text(proposed_theme.description),
                     evidence_identifiers = valid_identifiers
                 )
             )
 
         ungrouped_identifiers = [identifier for identifier in verified_identifiers if identifier not in assigned_identifiers]
-        if ungrouped_identifiers:
-            analysis_notes.append(f"{len(ungrouped_identifiers)} verified items were not placed in any theme; they are listed separately.")
-
         return themes, ungrouped_identifiers
 
 
@@ -729,7 +866,7 @@ class EvidenceLedgerPipeline:
                     continue
 
                 linked_identifiers.add(identifier)
-                theme.counter_evidence.append(schemas.CounterEvidenceLink(evidence_identifier = identifier, reason = counter_link.reason.strip()))
+                theme.counter_evidence.append(schemas.CounterEvidenceLink(evidence_identifier = identifier, reason = finish_sentence(counter_link.reason)))
 
 
     def __select_themes(

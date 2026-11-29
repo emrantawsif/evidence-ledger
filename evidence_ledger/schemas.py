@@ -14,7 +14,8 @@ import pydantic
 
 
 SpeakerRole = Literal["interviewer", "interviewee"]
-EvidenceKind = Literal["pain", "workaround", "need", "spending"]
+EvidenceKind = Literal["pain", "workaround", "need", "spending", "non_problem"]
+NON_PROBLEM_ALIASES = {"no_problem", "not_a_problem", "nonproblem", "non_issue", "not_an_issue"}
 EvidenceSignal = Literal["behaviour", "opinion"]
 VerificationStatus = Literal["exact", "near_exact", "interviewer_words", "not_found", "too_short"]
 ThemeStrength = Literal["strong", "moderate", "weak"]
@@ -78,7 +79,9 @@ class ExtractedEvidence(pydantic.BaseModel):
         """
 
         if isinstance(value, str):
-            value = value.strip().lower().replace("behavior", "behaviour")
+            value = value.strip().lower().replace("behavior", "behaviour").replace("-", "_").replace(" ", "_")
+            if value in NON_PROBLEM_ALIASES:
+                value = "non_problem"
         return value
 
 
@@ -112,6 +115,20 @@ class ProposedTheme(pydantic.BaseModel):
 class GroupingReply(pydantic.BaseModel):
 
     themes: List[ProposedTheme]
+
+
+
+class ThemeAssignment(pydantic.BaseModel):
+
+    evidence_identifier: str
+    theme_identifier: str
+
+
+
+class RegroupingReply(pydantic.BaseModel):
+
+    assignments: List[ThemeAssignment] = pydantic.Field(default_factory = list)
+    new_themes: List[ProposedTheme] = pydantic.Field(default_factory = list)
 
 
 
@@ -267,6 +284,9 @@ class TraceEntry(pydantic.BaseModel):
     attempt_count: int
     is_cache_hit: bool
     is_successful: bool = True
+    rate_limit_wait_seconds: float = 0.0
+    invalid_reply_count: int = 0
+    failure_reason: str = ""
 
 
 

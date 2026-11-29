@@ -171,6 +171,12 @@ def render_sidebar() -> Tuple[dict, str]:
             base_url = streamlit.text_input("Endpoint (OpenAI-compatible)", value = default_parameters["base_url"], key = "base_url")
             primary_model = streamlit.text_input("Primary model", value = default_parameters["primary_model"], key = "primary_model")
             fallback_text = streamlit.text_input("Fallback models, comma-separated", value = ", ".join(default_parameters["fallback_models"]), key = "fallback_models")
+            extraction_model = streamlit.text_input(
+                "Smaller model for the per-interview step (optional)",
+                value = (default_parameters["step_models"].get("extraction") or [""])[0],
+                key = "extraction_model",
+                help = "Reading one interview at a time is a simpler task, so a smaller free model saves the larger model's daily quota."
+            )
             is_key_not_needed = streamlit.checkbox("This endpoint needs no API key (for example a local Ollama)", key = "is_key_not_needed")
             streamlit.caption("Only free models are allowed: open-weight models or free tiers.")
 
@@ -178,6 +184,7 @@ def render_sidebar() -> Tuple[dict, str]:
             "base_url": base_url.strip() or default_parameters["base_url"],
             "primary_model": primary_model.strip() or default_parameters["primary_model"],
             "fallback_models": [model_name.strip() for model_name in fallback_text.split(",") if model_name.strip()],
+            "step_models": {"extraction": [extraction_model.strip()]} if extraction_model.strip() else {},
             "is_api_key_required": not is_key_not_needed
         }
 
@@ -378,7 +385,10 @@ def run_analysis(client_parameters: dict, api_key_override: str):
     Run the pipeline with a progress bar and store the result in the session.
     """
 
-    language_model_client = app_support.build_language_model_client(client_parameters = client_parameters, api_key = api_key_override)
+    language_model_client = app_support.build_language_model_client(
+        client_parameters = app_support.add_privacy_settings(client_parameters = client_parameters, loaded_source = streamlit.session_state["loaded_source"]),
+        api_key = api_key_override
+    )
     evidence_pipeline = pipeline.EvidenceLedgerPipeline(language_model_client = language_model_client)
     progress_bar = streamlit.progress(0.0, text = "Starting the analysis")
 
@@ -573,7 +583,10 @@ def render_report_step(client_parameters: dict, api_key_override: str):
         is_allowed = streamlit.checkbox("Build the report anyway; undecided themes are listed as undecided", key = "allow_undecided")
 
     if streamlit.button("Build my report", key = "build_report", type = "primary", disabled = not is_allowed):
-        language_model_client = app_support.build_language_model_client(client_parameters = client_parameters, api_key = api_key_override)
+        language_model_client = app_support.build_language_model_client(
+            client_parameters = app_support.add_privacy_settings(client_parameters = client_parameters, loaded_source = streamlit.session_state["loaded_source"]),
+            api_key = api_key_override
+        )
         evidence_pipeline = pipeline.EvidenceLedgerPipeline(language_model_client = language_model_client)
         generated_at = current_timestamp()
 

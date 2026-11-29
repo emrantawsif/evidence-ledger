@@ -108,6 +108,32 @@ def build_language_model_client(
 
 
 
+def add_privacy_settings(client_parameters: dict, loaded_source: Optional[str]) -> dict:
+    """
+    Return the client parameters with disk caching limited to the synthetic sample.
+
+    Replies quote the transcripts, so the analysis of a founder's own
+    interviews is never written to the server's disk.
+
+    Parameters
+    ----------
+    client_parameters : dict
+        The parameters chosen in the sidebar.
+    loaded_source : str or None
+        ``"sample"`` for the synthetic interviews, ``"upload"`` for the founder's own.
+
+    Returns
+    -------
+    dict
+        A copy of the parameters with ``is_cache_write_enabled`` set.
+    """
+
+    private_parameters = dict(client_parameters)
+    private_parameters["is_cache_write_enabled"] = loaded_source == "sample"
+    return private_parameters
+
+
+
 def load_sample_interviews() -> List[schemas.Interview]:
     """
     Load and scrub the ten synthetic sample interviews.

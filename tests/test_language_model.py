@@ -115,6 +115,7 @@ def test_invalid_reply_is_corrected_and_retried(tmp_path):
 
     assert len(reply.questions) == 1
     assert len(completion.requests) == 2
+    assert client.trace[0].invalid_reply_count == 1
     correction_message = completion.requests[1]["messages"][-1]
     assert correction_message["role"] == "user"
     assert "could not be used" in correction_message["content"]
@@ -133,6 +134,7 @@ def test_fallback_model_is_used_when_the_primary_keeps_failing(tmp_path):
     assert [request["model"] for request in completion.requests] == ["primary-model"] * 3 + ["fallback-model"]
     assert [(trace_entry.model_name, trace_entry.is_successful) for trace_entry in client.trace] == [("primary-model", False), ("fallback-model", True)]
     assert client.trace[0].prompt_tokens == 300
+    assert "no valid reply" in client.trace[0].failure_reason
 
 
 
@@ -158,6 +160,59 @@ def test_cached_reply_needs_no_call(tmp_path):
     assert reply.questions[0].target_identifier == "THEME-1"
     assert second_completion.requests == []
     assert second_client.trace[0].is_cache_hit is True
+
+
+
+def test_disabled_cache_writes_leave_no_files(tmp_path):
+
+    client = build_client(
+        tmp_path = tmp_path,
+        completion_function = RecordingCompletion(outcomes = [VALID_REPLY]),
+        client_parameters = {"is_cache_write_enabled": False}
+    )
+
+    ask(client = client)
+
+    cache_directory = tmp_path / "cache"
+    assert not cache_directory.exists() or not any(cache_directory.iterdir())
+
+
+
+def test_a_fallback_models_cache_is_used_before_any_live_call(tmp_path):
+
+    first_client = build_client(tmp_path = tmp_path, completion_function = RecordingCompletion(outcomes = ["bad", "bad", "bad", VALID_REPLY]))
+    ask(client = first_client)
+
+    second_completion = RecordingCompletion(outcomes = [])
+    second_client = build_client(tmp_path = tmp_path, completion_function = second_completion)
+    reply = ask(client = second_client)
+
+    assert reply.questions[0].target_identifier == "THEME-1"
+    assert second_completion.requests == []
+    assert (second_client.trace[0].model_name, second_client.trace[0].is_cache_hit) == ("fallback-model", True)
+
+
+
+def test_recording_copies_exactly_the_replies_a_run_used(tmp_path):
+
+    live_client = build_client(
+        tmp_path = tmp_path,
+        completion_function = RecordingCompletion(outcomes = [VALID_REPLY]),
+        client_parameters = {"recording_directory": str(tmp_path / "recording_live")}
+    )
+    ask(client = live_client)
+
+    replay_client = build_client(
+        tmp_path = tmp_path,
+        completion_function = RecordingCompletion(outcomes = []),
+        client_parameters = {"recording_directory": str(tmp_path / "recording_replay")}
+    )
+    ask(client = replay_client)
+
+    live_files = sorted(path.name for path in (tmp_path / "recording_live").iterdir())
+    replay_files = sorted(path.name for path in (tmp_path / "recording_replay").iterdir())
+    assert len(live_files) == 1
+    assert live_files == replay_files
 
 
 
@@ -204,19 +259,20 @@ def test_rate_limit_waits_for_the_retry_after_time(tmp_path):
     assert reply.questions[0].target_identifier == "THEME-1"
     assert sleep_calls == [1.5]
     assert client.trace[0].attempt_count == 2
+    assert client.trace[0].rate_limit_wait_seconds == 1.5
 
 
 
 def test_retry_time_is_read_from_the_error_message(tmp_path):
 
-    rate_limit_error = build_status_error(error_class = openai.RateLimitError, status_code = 429, message = "Limit reached. Please try again in 1m2.5s.")
+    rate_limit_error = build_status_error(error_class = openai.RateLimitError, status_code = 429, message = "Limit reached. Please try again in 0m45.5s.")
     completion = RecordingCompletion(outcomes = [rate_limit_error, VALID_REPLY])
     sleep_calls = []
     client = build_client(tmp_path = tmp_path, completion_function = completion, sleep_calls = sleep_calls)
 
     ask(client = client)
 
-    assert sleep_calls == [60.0]
+    assert sleep_calls == [45.5]
 
 
 
@@ -231,6 +287,68 @@ def test_rejected_request_is_retried_without_json_mode_and_seed(tmp_path):
     assert "response_format" in completion.requests[0]
     assert "response_format" not in completion.requests[1]
     assert "seed" not in completion.requests[1]
+
+
+
+def test_request_too_large_is_retried_with_a_smaller_output_allowance(tmp_path):
+
+    too_large_error = build_status_error(error_class = openai.APIStatusError, status_code = 413, message = "Request too large for model")
+    completion = RecordingCompletion(outcomes = [too_large_error, VALID_REPLY])
+    client = build_client(tmp_path = tmp_path, completion_function = completion, client_parameters = {"maximum_output_tokens": 16_000})
+
+    ask(client = client)
+
+    assert [request["max_tokens"] for request in completion.requests] == [16_000, 8_000]
+
+
+
+def test_per_model_request_options_are_sent_and_change_the_cache_key(tmp_path):
+
+    first_completion = RecordingCompletion(outcomes = [VALID_REPLY])
+    first_client = build_client(tmp_path = tmp_path, completion_function = first_completion)
+    ask(client = first_client)
+
+    second_completion = RecordingCompletion(outcomes = [VALID_REPLY])
+    second_client = build_client(
+        tmp_path = tmp_path,
+        completion_function = second_completion,
+        client_parameters = {"model_request_options": {"primary-model": {"reasoning_effort": "low"}}}
+    )
+    ask(client = second_client)
+
+    assert second_completion.requests[0]["reasoning_effort"] == "low"
+    assert second_client.trace[0].is_cache_hit is False
+
+
+
+def test_a_used_up_daily_quota_switches_models_at_once_and_is_remembered(tmp_path):
+
+    quota_error = build_status_error(
+        error_class = openai.RateLimitError,
+        status_code = 429,
+        message = "Rate limit reached on tokens per day (TPD). Please try again in 7m25.392s."
+    )
+    completion = RecordingCompletion(outcomes = [quota_error, VALID_REPLY, VALID_REPLY])
+    sleep_calls = []
+    client = build_client(tmp_path = tmp_path, completion_function = completion, sleep_calls = sleep_calls, client_parameters = {"is_cache_enabled": False})
+
+    ask(client = client)
+    ask(client = client)
+
+    assert sleep_calls == []
+    assert [request["model"] for request in completion.requests] == ["primary-model", "fallback-model", "fallback-model"]
+    assert "free quota" in client.trace[0].failure_reason
+
+
+
+def test_a_step_can_use_its_own_models_first(tmp_path):
+
+    completion = RecordingCompletion(outcomes = [VALID_REPLY])
+    client = build_client(tmp_path = tmp_path, completion_function = completion, client_parameters = {"step_models": {"next_questions": ["small-model"]}})
+
+    ask(client = client)
+
+    assert completion.requests[0]["model"] == "small-model"
 
 
 

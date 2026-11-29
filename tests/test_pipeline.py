@@ -56,7 +56,7 @@ def test_every_quote_is_verified_before_it_counts(analysis_result):
 def test_labels_from_the_model_are_normalised(analysis_result):
 
     assert {evidence_item.signal for evidence_item in analysis_result.evidence} <= {"behaviour", "opinion"}
-    assert {evidence_item.kind for evidence_item in analysis_result.evidence} <= {"pain", "workaround", "need", "spending"}
+    assert {evidence_item.kind for evidence_item in analysis_result.evidence} <= {"pain", "workaround", "need", "spending", "non_problem"}
     assert all(not evidence_item.turn_identifier.startswith("[") for evidence_item in analysis_result.evidence)
 
 
@@ -78,10 +78,35 @@ def test_counter_evidence_never_comes_from_the_theme_itself(analysis_result):
 
     for theme in analysis_result.themes:
         counter_identifiers = [counter_link.evidence_identifier for counter_link in theme.counter_evidence]
+        model_counter_links = [counter_link for counter_link in theme.counter_evidence if counter_link.reason != pipeline.NON_PROBLEM_REASON]
         assert not set(counter_identifiers) & set(theme.evidence_identifiers)
+        assert len(counter_identifiers) == len(set(counter_identifiers))
         assert "E998" not in counter_identifiers
-        assert len(counter_identifiers) == 2
+        assert len(model_counter_links) == 2
         assert theme.assessment is not None
+
+
+
+def test_not_a_problem_statements_count_against_mixed_themes(analysis_result):
+
+    evidence_by_identifier = {evidence_item.evidence_identifier: evidence_item for evidence_item in analysis_result.evidence}
+    non_problem_identifiers = {evidence_item.evidence_identifier for evidence_item in analysis_result.evidence if evidence_item.kind == "non_problem"}
+
+    # the fake reports four such statements, spelled "non-problem", from interviews 03, 06, 08 and 10
+    assert {evidence_by_identifier[identifier].interview_identifier for identifier in non_problem_identifiers} == {"03", "06", "08", "10"}
+
+    for theme in analysis_result.themes:
+        theme_kinds = {evidence_by_identifier[identifier].kind for identifier in theme.evidence_identifiers}
+        assert "non_problem" not in theme_kinds or theme_kinds == {"non_problem"}
+
+    moved_identifiers = {
+        counter_link.evidence_identifier
+        for theme in analysis_result.themes
+        for counter_link in theme.counter_evidence
+        if counter_link.reason == pipeline.NON_PROBLEM_REASON
+    }
+    assert moved_identifiers == non_problem_identifiers
+    assert any("not a problem for me" in note for note in analysis_result.analysis_notes)
 
 
 
@@ -114,13 +139,45 @@ def test_failed_steps_degrade_visibly(sample_interviews):
         "Problems interviewees described",
         "What interviewees do today",
         "What interviewees want",
-        "What interviewees already spend"
+        "What interviewees already spend",
+        "Problems that do not affect some interviewees"
     }
     assert all(leading_question.detected_by == "pattern" for leading_question in analysis_result.leading_questions)
     assert len(analysis_result.leading_questions) >= 5
     assert any("grouped by kind" in note for note in analysis_result.analysis_notes)
     assert any("counter-evidence search failed" in note for note in analysis_result.analysis_notes)
     assert any("rule-based checks" in note for note in analysis_result.analysis_notes)
+
+
+
+def test_evidence_left_out_by_the_grouping_is_placed_by_a_repair_step(sample_interviews):
+
+    fake_client = fakes.FakeLanguageModelClient(is_grouping_incomplete = True)
+    evidence_pipeline = pipeline.EvidenceLedgerPipeline(language_model_client = fake_client)
+
+    analysis_result = evidence_pipeline.analyse_interviews(interviews = sample_interviews)
+
+    assert "regrouping" in fake_client.called_steps
+    assert analysis_result.ungrouped_evidence_identifiers == []
+    assert "Needs and spending" in [theme.title for theme in analysis_result.themes]
+    assert any("a repair step placed" in note for note in analysis_result.analysis_notes)
+
+    grouped_identifiers = [identifier for theme in analysis_result.themes for identifier in theme.evidence_identifiers]
+    assert len(grouped_identifiers) == len(set(grouped_identifiers))
+    assert "E996" not in grouped_identifiers
+
+
+
+def test_a_failed_repair_step_keeps_left_out_evidence_visible(sample_interviews):
+
+    fake_client = fakes.FakeLanguageModelClient(is_grouping_incomplete = True, failing_steps = ["regrouping"])
+    evidence_pipeline = pipeline.EvidenceLedgerPipeline(language_model_client = fake_client)
+
+    analysis_result = evidence_pipeline.analyse_interviews(interviews = sample_interviews)
+
+    assert analysis_result.ungrouped_evidence_identifiers
+    assert any("repair step could not run" in note for note in analysis_result.analysis_notes)
+    assert any("listed separately" in note for note in analysis_result.analysis_notes)
 
 
 

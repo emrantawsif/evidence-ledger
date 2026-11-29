@@ -91,6 +91,17 @@ def test_uploaded_transcripts_are_parsed_with_readable_errors():
 
 
 
+def test_only_the_synthetic_sample_may_be_cached_on_disk():
+
+    sample_parameters = app_support.add_privacy_settings(client_parameters = {"primary_model": "model"}, loaded_source = "sample")
+    upload_parameters = app_support.add_privacy_settings(client_parameters = {"primary_model": "model"}, loaded_source = "upload")
+
+    assert sample_parameters["is_cache_write_enabled"] is True
+    assert upload_parameters["is_cache_write_enabled"] is False
+    assert upload_parameters["primary_model"] == "model"
+
+
+
 def test_markdown_special_characters_are_escaped():
 
     assert app_support.escape_markdown("Paid $120 *late* [twice]") == "Paid \\$120 \\*late\\* \\[twice\\]"

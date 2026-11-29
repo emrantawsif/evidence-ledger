@@ -90,11 +90,16 @@ class LanguageModelClient:
             "base_url": "https://api.groq.com/openai/v1",
             "api_key_environment_variable": "GROQ_API_KEY",
             "is_api_key_required": True,
-            "primary_model": "llama-3.3-70b-versatile",
-            "fallback_models": ["llama-3.1-8b-instant"],
+            "primary_model": "openai/gpt-oss-120b",
+            "fallback_models": ["qwen/qwen3.8-27b", "openai/gpt-oss-20b"],
+            "model_request_options": {},
             "temperature": 0.0,
             "seed": 69_420,
-            "maximum_output_tokens": 2_048,
+            "maximum_output_tokens": 16_000,
+            "minimum_output_tokens": 8_000,
+            "step_models": {
+                "extraction": ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
+            },
             "maximum_reply_attempts_per_model": 3,
             "maximum_transient_retries_per_model": 6,
             "minimum_seconds_between_calls": 2.0,
@@ -103,13 +108,17 @@ class LanguageModelClient:
             "request_timeout_seconds": 90.0,
             "is_json_mode_enabled": True,
             "is_cache_enabled": True,
+            "is_cache_write_enabled": True,
             "cache_directory": "cache/language_model",
-            "read_only_cache_directories": []
+            "read_only_cache_directories": [],
+            "recording_directory": None
         }
         self.trace = []
         self.openai_client = None
         self.last_request_time = None
         self.models_without_structured_options = set()
+        self.reduced_output_tokens = {}
+        self.exhausted_models = {}
 
 
     def update_client_parameters(self, client_parameters: dict):
@@ -193,16 +202,27 @@ class LanguageModelClient:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt}
         ]
+        model_names = self.__list_model_names(step_name = step_name)
         failure_descriptions = []
 
-        for model_name in self.__list_model_names():
+        # every model's cache is searched before any live call, so that a recorded run replays without a key
+        for model_name in model_names:
             cache_key = self.__build_cache_key(model_name = model_name, messages = messages, reply_model = reply_model)
-            cached_reply = self.__read_cached_reply(cache_key = cache_key, reply_model = reply_model, step_name = step_name, model_name = model_name)
-            if cached_reply is not None:
-                return cached_reply
+            cached_result = self.__read_cached_reply(cache_key = cache_key, reply_model = reply_model, step_name = step_name, model_name = model_name)
+            if cached_result is not None:
+                parsed_reply, cache_entry = cached_result
+                self.__record_entry(cache_key = cache_key, cache_entry = cache_entry)
+                return parsed_reply
+
+        for model_name in model_names:
+            cache_key = self.__build_cache_key(model_name = model_name, messages = messages, reply_model = reply_model)
+
+            if time.monotonic() < self.exhausted_models.get(model_name, 0.0):
+                failure_descriptions.append(f"{model_name}: skipped because its free quota is used up")
+                continue
 
             try:
-                parsed_reply, content, prompt_tokens, completion_tokens, attempt_count, seconds = self.__complete_with_model(
+                parsed_reply, content, call_statistics = self.__complete_with_model(
                     model_name = model_name,
                     messages = messages,
                     reply_model = reply_model
@@ -220,33 +240,23 @@ class LanguageModelClient:
                         seconds = 0.0,
                         attempt_count = 0,
                         is_cache_hit = False,
-                        is_successful = False
+                        is_successful = False,
+                        failure_reason = str(error)[:300]
                     )
                 )
                 continue
 
-            self.__write_cache_entry(
-                cache_key = cache_key,
-                cache_entry = {
-                    "step_name": step_name,
-                    "model_name": model_name,
-                    "content": content,
-                    "prompt_tokens": prompt_tokens,
-                    "completion_tokens": completion_tokens,
-                    "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec = "seconds")
-                }
-            )
-            self.trace.append(
-                schemas.TraceEntry(
-                    step_name = step_name,
-                    model_name = model_name,
-                    prompt_tokens = prompt_tokens,
-                    completion_tokens = completion_tokens,
-                    seconds = round(seconds, 2),
-                    attempt_count = attempt_count,
-                    is_cache_hit = False
-                )
-            )
+            cache_entry = {
+                "step_name": step_name,
+                "model_name": model_name,
+                "content": content,
+                "prompt_tokens": call_statistics["prompt_tokens"],
+                "completion_tokens": call_statistics["completion_tokens"],
+                "created_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec = "seconds")
+            }
+            self.__write_cache_entry(cache_key = cache_key, cache_entry = cache_entry)
+            self.__record_entry(cache_key = cache_key, cache_entry = cache_entry)
+            self.trace.append(schemas.TraceEntry(step_name = step_name, model_name = model_name, is_cache_hit = False, **call_statistics))
             return parsed_reply
 
         raise LanguageModelError(f"No model gave a usable reply for the {step_name} step. " + " | ".join(failure_descriptions))
@@ -257,11 +267,13 @@ class LanguageModelClient:
             model_name: str,
             messages: List[dict],
             reply_model: type
-    ) -> Tuple[pydantic.BaseModel, str, int, int, int, float]:
+    ) -> Tuple[pydantic.BaseModel, str, dict]:
 
         conversation = list(messages)
         reply_attempt_count = 0
         transient_retry_count = 0
+        invalid_reply_count = 0
+        rate_limit_wait_seconds = 0.0
         backoff_seconds = self.client_parameters["initial_backoff_seconds"]
         prompt_tokens = 0
         completion_tokens = 0
@@ -278,10 +290,21 @@ class LanguageModelClient:
                 raise ApiKeyError(f"The API key was rejected ({error}). Check the key in the .env file or the app's secrets.")
 
             except (openai.RateLimitError, openai.APITimeoutError, openai.APIConnectionError, openai.InternalServerError) as error:
+                retry_after_seconds = self.__read_retry_after_seconds(error = error)
+
+                # a used-up quota (for example tokens per day) is not worth waiting for: the next free model takes over
+                if isinstance(error, openai.RateLimitError) and retry_after_seconds is not None and retry_after_seconds > self.client_parameters["maximum_backoff_seconds"]:
+                    self.exhausted_models[model_name] = time.monotonic() + retry_after_seconds
+                    raise self.__build_error(
+                        message = f"the free quota for this model is used up and frees up in about {retry_after_seconds / 60:.0f} minutes",
+                        prompt_tokens = prompt_tokens,
+                        completion_tokens = completion_tokens
+                    )
+
                 transient_retry_count += 1
                 if transient_retry_count > self.client_parameters["maximum_transient_retries_per_model"]:
                     raise self.__build_error(message = f"the service stayed unavailable ({type(error).__name__})", prompt_tokens = prompt_tokens, completion_tokens = completion_tokens)
-                self.__wait_before_retry(error = error, backoff_seconds = backoff_seconds)
+                rate_limit_wait_seconds += self.__wait_before_retry(error = error, backoff_seconds = backoff_seconds)
                 backoff_seconds = min(backoff_seconds * 2, self.client_parameters["maximum_backoff_seconds"])
                 continue
 
@@ -293,7 +316,16 @@ class LanguageModelClient:
                 raise self.__build_error(message = f"the request was rejected ({error})", prompt_tokens = prompt_tokens, completion_tokens = completion_tokens)
 
             except openai.APIStatusError as error:
-                raise self.__build_error(message = f"the API returned status {error.status_code}", prompt_tokens = prompt_tokens, completion_tokens = completion_tokens)
+                # a request that is too large for the free tier is retried with a smaller output allowance
+                current_output_tokens = self.reduced_output_tokens.get(model_name, self.client_parameters["maximum_output_tokens"])
+                if error.status_code == 413 and current_output_tokens > self.client_parameters["minimum_output_tokens"]:
+                    self.reduced_output_tokens[model_name] = max(self.client_parameters["minimum_output_tokens"], current_output_tokens // 2)
+                    continue
+                raise self.__build_error(
+                    message = f"the API returned status {error.status_code} ({str(error)[:200]})",
+                    prompt_tokens = prompt_tokens,
+                    completion_tokens = completion_tokens
+                )
 
             reply_attempt_count += 1
             content, call_prompt_tokens, call_completion_tokens = self.__read_response(response = response)
@@ -303,6 +335,7 @@ class LanguageModelClient:
             try:
                 parsed_reply = self.parse_reply(content = content, reply_model = reply_model)
             except ValueError as error:
+                invalid_reply_count += 1
                 last_problem = str(error)
                 conversation = conversation + [
                     {"role": "assistant", "content": content},
@@ -310,8 +343,15 @@ class LanguageModelClient:
                 ]
                 continue
 
-            seconds = time.monotonic() - started_at
-            return parsed_reply, content, prompt_tokens, completion_tokens, reply_attempt_count + transient_retry_count, seconds
+            call_statistics = {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "seconds": round(time.monotonic() - started_at, 2),
+                "attempt_count": reply_attempt_count + transient_retry_count,
+                "rate_limit_wait_seconds": round(rate_limit_wait_seconds, 2),
+                "invalid_reply_count": invalid_reply_count
+            }
+            return parsed_reply, content, call_statistics
 
         raise self.__build_error(
             message = f"no valid reply after {reply_attempt_count} attempts ({last_problem})",
@@ -375,7 +415,7 @@ class LanguageModelClient:
             "model": model_name,
             "messages": messages,
             "temperature": self.client_parameters["temperature"],
-            "max_tokens": self.client_parameters["maximum_output_tokens"]
+            "max_tokens": self.reduced_output_tokens.get(model_name, self.client_parameters["maximum_output_tokens"])
         }
 
         is_simplified = model_name in self.models_without_structured_options
@@ -383,6 +423,9 @@ class LanguageModelClient:
             request["response_format"] = {"type": "json_object"}
         if self.client_parameters["seed"] is not None and not is_simplified:
             request["seed"] = self.client_parameters["seed"]
+        if not is_simplified:
+            # options such as a reasoning effort apply to some models only, so they are set per model
+            request.update(self.client_parameters["model_request_options"].get(model_name, {}))
 
         if self.completion_function is not None:
             return self.completion_function(**request)
@@ -442,11 +485,13 @@ class LanguageModelClient:
         self.last_request_time = time.monotonic()
 
 
-    def __wait_before_retry(self, error: Exception, backoff_seconds: float):
+    def __wait_before_retry(self, error: Exception, backoff_seconds: float) -> float:
 
         retry_after_seconds = self.__read_retry_after_seconds(error = error)
         wait_seconds = retry_after_seconds if retry_after_seconds is not None else backoff_seconds
-        self.sleep_function(min(wait_seconds, self.client_parameters["maximum_backoff_seconds"]))
+        wait_seconds = min(wait_seconds, self.client_parameters["maximum_backoff_seconds"])
+        self.sleep_function(wait_seconds)
+        return wait_seconds
 
 
     def __read_retry_after_seconds(self, error: Exception) -> Optional[float]:
@@ -480,10 +525,15 @@ class LanguageModelClient:
         return error
 
 
-    def __list_model_names(self) -> List[str]:
+    def __list_model_names(self, step_name: str = "") -> List[str]:
+
+        # a step can name its own models, for example a smaller model for the simple per-interview step
+        step_kind = step_name.split(":")[0]
+        step_model_names = list(self.client_parameters["step_models"].get(step_kind, []))
+        default_model_names = [self.client_parameters["primary_model"]] + list(self.client_parameters["fallback_models"])
 
         model_names = []
-        for model_name in [self.client_parameters["primary_model"]] + list(self.client_parameters["fallback_models"]):
+        for model_name in step_model_names + default_model_names:
             if model_name and model_name not in model_names:
                 model_names.append(model_name)
 
@@ -500,6 +550,7 @@ class LanguageModelClient:
                 "temperature": self.client_parameters["temperature"],
                 "seed": self.client_parameters["seed"],
                 "maximum_output_tokens": self.client_parameters["maximum_output_tokens"],
+                "request_options": self.client_parameters["model_request_options"].get(model_name, {}),
                 "reply_model": reply_model.__name__
             },
             sort_keys = True,
@@ -515,7 +566,7 @@ class LanguageModelClient:
             reply_model: type,
             step_name: str,
             model_name: str
-    ) -> Optional[pydantic.BaseModel]:
+    ) -> Optional[Tuple[pydantic.BaseModel, dict]]:
 
         if not self.client_parameters["is_cache_enabled"]:
             return None
@@ -544,14 +595,27 @@ class LanguageModelClient:
                     is_cache_hit = True
                 )
             )
-            return parsed_reply
+            return parsed_reply, cache_entry
 
         return None
 
 
+    def __record_entry(self, cache_key: str, cache_entry: dict):
+
+        # recording copies exactly the replies a run used, for example to ship a replayable sample run
+        recording_directory = self.client_parameters["recording_directory"]
+        if not recording_directory:
+            return
+
+        recording_path = pathlib.Path(recording_directory)
+        recording_path.mkdir(parents = True, exist_ok = True)
+        (recording_path / f"{cache_key}.json").write_text(json.dumps(cache_entry, ensure_ascii = False, indent = 2), encoding = "utf-8")
+
+
     def __write_cache_entry(self, cache_key: str, cache_entry: dict):
 
-        if not self.client_parameters["is_cache_enabled"]:
+        # replies quote the transcripts, so a founder's own interviews are never written to disk
+        if not self.client_parameters["is_cache_enabled"] or not self.client_parameters["is_cache_write_enabled"]:
             return
 
         cache_directory = pathlib.Path(self.client_parameters["cache_directory"])

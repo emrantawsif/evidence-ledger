@@ -24,7 +24,8 @@ Rules:
    - "pain": a problem, frustration, cost or risk the interviewee experiences;
    - "workaround": what the interviewee does today to cope;
    - "need": something the interviewee wants, wishes for or says would help;
-   - "spending": money or time the interviewee already spends on a solution.
+   - "spending": money or time the interviewee already spends on a solution;
+   - "non_problem": the interviewee says a problem does not affect them, is minor for them, or is already solved for them (for example "most of my clients pay on time"). Always extract these when they exist: they matter as much as pains.
 5. "signal" is "behaviour" if the quote describes something that actually happened or that the interviewee actually does. It is "opinion" if the quote is a view, a wish, a prediction, a generalisation about other people, or an answer to a hypothetical question.
 6. "summary" restates the quote neutrally in at most 15 words, without adding interpretation.
 7. Return at most {maximum_items} items, choosing the most informative ones. Skip greetings and small talk.
@@ -57,25 +58,47 @@ GROUPING_SYSTEM_PROMPT = """You help an early-stage founder make sense of verifi
 Group the evidence items into themes the founder can act on.
 
 Rules:
-1. Each theme states a finding about the customers, not a solution or a feature idea.
+1. Each theme states one finding about the customers, not a solution or a feature idea.
 2. "title": at most 10 words. "description": at most 30 words, neutral and without exaggeration.
-3. Put every evidence item into exactly one theme, using the identifiers given (such as "E007"). Never invent identifiers.
-4. Create between {minimum_themes} and {maximum_themes} themes. Prefer themes backed by several interviewees.
-5. Never put an item into a theme it contradicts. Evidence that runs against a finding (for example "my clients pay on time") forms its own theme.
-6. Do not merge different problems only to reduce the number of themes.
+3. Every item in a theme must directly support that theme's title on its own. If an item only fits loosely, it belongs in another theme.
+4. Keep problems and practices apart: a theme about a problem contains "pain" items; what people do today ("workaround") and what they pay ("spending") form their own themes, unless an item explicitly describes reacting to that exact problem.
+5. "non_problem" items never go into a theme about the problem they deny. Group them into their own theme, for example "Some freelancers are rarely paid late".
+6. Put every evidence item into exactly one theme, using the identifiers given (such as "E007"). Never invent identifiers.
+7. Create between {minimum_themes} and {maximum_themes} themes. Do not merge different problems only to reduce the number of themes.
 
 Reply with a JSON object only, in exactly this structure:
 {"themes": [{"title": "...", "description": "...", "evidence_identifiers": ["E001", "E004"]}]}"""
 
 
+REGROUPING_SYSTEM_PROMPT = """You help an early-stage founder make sense of verified evidence from customer interviews. Themes have already been formed, but some evidence items were left out.
+
+Place each left-out item:
+- into the existing theme whose title it directly supports, by giving that theme's identifier; or
+- into a new theme, if at least two left-out items share a finding that no existing theme covers.
+
+Rules:
+1. Use only the identifiers given. Never invent identifiers.
+2. "non_problem" items never go into a theme about the problem they deny.
+3. A new theme states one finding about the customers: "title" at most 10 words, "description" at most 30 words.
+4. Leave an item out only if it fits no existing theme and no new theme.
+
+Reply with a JSON object only, in exactly this structure:
+{"assignments": [{"evidence_identifier": "E012", "theme_identifier": "THEME-2"}], "new_themes": [{"title": "...", "description": "...", "evidence_identifiers": ["E031", "E044"]}]}"""
+
+
 COUNTER_EVIDENCE_SYSTEM_PROMPT = """You act as a sceptical reviewer for an early-stage founder.
 
-For each theme, find evidence items outside that theme that contradict, weaken or limit it. Examples: the problem does not occur for this interviewee, the problem has a different cause, an existing solution already works, or the interviewee would not pay.
+For each theme, find evidence items outside that theme that directly contradict or limit its claim. Counter-evidence is one of:
+- the claimed problem does not occur, or is minor, for that interviewee (items of kind "non_problem" about the same problem are the clearest case);
+- the interviewee attributes the same outcome to a different cause;
+- an existing solution already works well for that interviewee;
+- the interviewee explicitly would not pay for, or would not use, what the theme implies.
 
 Rules:
 1. Cite only identifiers from the evidence list, and never an item that already belongs to the theme.
-2. "reason": at most 20 words, saying how the item weakens the theme.
-3. If nothing contradicts a theme, give it an empty list. Do not stretch: an item that is merely about something else is not counter-evidence.
+2. "reason": at most 20 words, stating the contradiction plainly.
+3. Be strict. An item that adds nuance, describes a related practice, or is merely about something else is not counter-evidence. Most themes have between zero and three counter-evidence items.
+4. If nothing contradicts a theme, give it an empty list.
 
 Reply with a JSON object only, in exactly this structure:
 {"themes": [{"theme_identifier": "THEME-1", "counter_evidence": [{"evidence_identifier": "E012", "reason": "..."}]}]}"""
@@ -84,10 +107,10 @@ Reply with a JSON object only, in exactly this structure:
 BELIEF_MAPPING_SYSTEM_PROMPT = """A founder wrote down beliefs before seeing any analysis of their customer interviews. Compare each belief with the themes found in the interviews.
 
 Rules:
-1. A theme supports a belief only if its evidence directly backs the belief. A theme contradicts a belief if its evidence directly argues against it, for example by showing a different main problem, an existing solution, or no willingness to pay.
-2. Use only the theme identifiers given. A theme may not both support and contradict the same belief.
-3. "explanation": at most 35 words, plain and neutral, naming the deciding evidence. Do not flatter the founder.
-4. If no theme is relevant to a belief, leave both lists empty and say so.
+1. Be strict. A theme supports a belief only if its quotes say essentially what the belief claims. A theme contradicts a belief only if its quotes directly argue against that claim, for example by showing a different main problem, an existing solution that works, or no willingness to pay.
+2. A theme about a related topic is neither support nor contradiction. If nobody in the interviews addressed a belief directly, leave both lists empty and say so.
+3. Use only the theme identifiers given. A theme may not both support and contradict the same belief.
+4. "explanation": at most 35 words, plain and neutral, naming the deciding evidence. Do not flatter the founder.
 
 Reply with a JSON object only, in exactly this structure:
 {"beliefs": [{"belief_identifier": "B1", "supporting_theme_identifiers": ["THEME-1"], "contradicting_theme_identifiers": [], "explanation": "..."}]}"""
@@ -213,6 +236,36 @@ def build_grouping_prompts(
     user_prompt = "Evidence items:\n" + "\n".join(format_evidence_line(evidence_item) for evidence_item in evidence_items)
 
     return {"system_prompt": system_prompt, "user_prompt": user_prompt}
+
+
+
+def build_regrouping_prompts(
+        themes: List[schemas.Theme],
+        left_out_items: Iterable[schemas.EvidenceItem]
+) -> Dict[str, str]:
+    """
+    Build the prompts that place evidence the grouping step left out.
+
+    Parameters
+    ----------
+    themes : list of Theme
+        The themes formed so far.
+    left_out_items : iterable of EvidenceItem
+        The verified evidence that is in no theme.
+
+    Returns
+    -------
+    dict of str to str
+        The ``system_prompt`` and ``user_prompt``.
+    """
+
+    theme_lines = [f"{theme.theme_identifier}: {theme.title}. {theme.description}" for theme in themes]
+    user_prompt = (
+        "Existing themes:\n" + "\n".join(theme_lines)
+        + "\n\nLeft-out evidence items:\n" + "\n".join(format_evidence_line(evidence_item) for evidence_item in left_out_items)
+    )
+
+    return {"system_prompt": REGROUPING_SYSTEM_PROMPT, "user_prompt": user_prompt}
 
 
 

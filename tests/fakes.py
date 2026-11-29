@@ -26,12 +26,13 @@ BELIEF_LINE_PATTERN = re.compile(r"^(B\d+): ")
 BELIEF_THEME_LINE_PATTERN = re.compile(r"^(THEME-\d+) \(")
 TARGET_LINE_PATTERN = re.compile(r"^((?:THEME-\d+)|(?:B\d+)): ")
 INVENTED_QUOTE = "This sentence never appears anywhere in the interview at all."
+NON_PROBLEM_PATTERN = r"pay on time|not a big problem|never had a late payment|not what keeps me up"
 
 
 
 class FakeLanguageModelClient:
 
-    def __init__(self, failing_steps: Optional[List[str]] = None):
+    def __init__(self, failing_steps: Optional[List[str]] = None, is_grouping_incomplete: bool = False):
         """
         Initialise the fake client.
 
@@ -39,9 +40,13 @@ class FakeLanguageModelClient:
         ----------
         failing_steps : list of str, optional
             Step kinds, such as ``"grouping"``, that raise a ``LanguageModelError``.
+        is_grouping_incomplete : bool, optional
+            Whether the grouping reply leaves the needs and spending items out,
+            as weaker models sometimes do.
         """
 
         self.failing_steps = set(failing_steps or [])
+        self.is_grouping_incomplete = is_grouping_incomplete
         self.trace = []
         self.called_steps = []
 
@@ -64,6 +69,7 @@ class FakeLanguageModelClient:
             "extraction": self.__reply_to_extraction,
             "leading_questions": self.__reply_to_leading_questions,
             "grouping": self.__reply_to_grouping,
+            "regrouping": self.__reply_to_regrouping,
             "counter_evidence": self.__reply_to_counter_evidence,
             "belief_check": self.__reply_to_belief_check,
             "next_questions": self.__reply_to_next_questions
@@ -95,6 +101,12 @@ class FakeLanguageModelClient:
             {"kind": "pain", "signal": "behaviour", "summary": "Invented statement.", "quote": INVENTED_QUOTE, "turn_identifier": interviewee_turns[0][0]},
             {"kind": "pain", "signal": "opinion", "summary": "The interviewer's words.", "quote": " ".join(interviewer_turns[0][1].split()[:8]), "turn_identifier": interviewee_turns[0][0]}
         ]
+
+        # statements that deny a problem are reported as "non-problem", in the spelling some models use
+        for turn_identifier, text in interviewee_turns:
+            for sentence in re.split(r"(?<=[.?!])\s+", text):
+                if re.search(NON_PROBLEM_PATTERN, sentence, flags = re.IGNORECASE):
+                    items.append({"kind": "non-problem", "signal": "behaviour", "summary": "Not a problem for them.", "quote": sentence, "turn_identifier": turn_identifier})
 
         for turn_identifier, text in interviewee_turns:
             first_sentence = re.split(r"(?<=[.?!])\s+", text)[0]
@@ -144,13 +156,29 @@ class FakeLanguageModelClient:
             identifiers_by_group[group_name].append(line_parts[0])
 
         first_identifier = identifiers_by_group["pain"][0]
+        themes = [
+            {"title": "Payment problems", "description": "Problems with getting paid.", "evidence_identifiers": identifiers_by_group["pain"] + ["E999"]},
+            {"title": "Current workarounds", "description": "What people do today.", "evidence_identifiers": identifiers_by_group["workaround"] + [first_identifier]},
+            {"title": "Other statements", "description": "Needs and spending.", "evidence_identifiers": identifiers_by_group["other"]},
+            {"title": "Empty theme", "description": "Nothing valid in it.", "evidence_identifiers": ["E997"]}
+        ]
+        if self.is_grouping_incomplete:
+            themes = [theme for theme in themes if theme["title"] != "Other statements"]
+
+        return {"themes": themes}
+
+
+    def __reply_to_regrouping(self, user_prompt: str) -> dict:
+
+        theme_identifiers = re.findall(r"^(THEME-\d+): ", user_prompt, flags = re.MULTILINE)
+        left_out_identifiers = [EVIDENCE_LINE_PATTERN.match(line).group(1) for line in user_prompt.split("\n") if EVIDENCE_LINE_PATTERN.match(line)]
+
+        # half go to an existing theme, the rest form a new theme, and one unknown identifier is thrown in
+        half = len(left_out_identifiers) // 2
         return {
-            "themes": [
-                {"title": "Payment problems", "description": "Problems with getting paid.", "evidence_identifiers": identifiers_by_group["pain"] + ["E999"]},
-                {"title": "Current workarounds", "description": "What people do today.", "evidence_identifiers": identifiers_by_group["workaround"] + [first_identifier]},
-                {"title": "Other statements", "description": "Needs and spending.", "evidence_identifiers": identifiers_by_group["other"]},
-                {"title": "Empty theme", "description": "Nothing valid in it.", "evidence_identifiers": ["E997"]}
-            ]
+            "assignments": [{"evidence_identifier": identifier, "theme_identifier": theme_identifiers[0]} for identifier in left_out_identifiers[:half]]
+            + [{"evidence_identifier": "E996", "theme_identifier": theme_identifiers[0]}],
+            "new_themes": [{"title": "Needs and spending", "description": "What people want and pay for.", "evidence_identifiers": left_out_identifiers[half:]}]
         }
 
 
