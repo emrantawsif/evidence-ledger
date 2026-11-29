@@ -124,7 +124,10 @@ class ThemeAssessor:
         if led_count:
             reasons.append(f"{led_count} of {item_count} quotes answer leading or hypothetical questions.")
         if counter_items:
-            reasons.append(f"{len(counter_items)} items from {counter_interviewee_count} interviewees point the other way.")
+            item_text = "1 item" if len(counter_items) == 1 else f"{len(counter_items)} items"
+            interviewee_text = "1 interviewee" if counter_interviewee_count == 1 else f"{counter_interviewee_count} interviewees"
+            verb_text = "points" if len(counter_items) == 1 else "point"
+            reasons.append(f"{item_text} from {interviewee_text} {verb_text} the other way.")
         else:
             reasons.append("No counter-evidence was found.")
 

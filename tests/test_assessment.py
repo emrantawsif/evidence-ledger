@@ -116,3 +116,14 @@ def test_counter_evidence_from_two_interviewees_prevents_strong():
     assert theme_assessment.strength == "moderate"
     assert theme_assessment.counter_interviewee_count == 2
     assert "Contradicted by 2 interviewees." in theme_assessment.flags
+    assert "2 items from 2 interviewees point the other way." in theme_assessment.reasons
+
+
+
+def test_a_single_counter_item_is_described_in_the_singular():
+
+    evidence_items = [build_evidence(evidence_identifier = f"E00{number}", interviewee_number = number) for number in range(1, 6)]
+
+    theme_assessment = assess(evidence_items = evidence_items, counter_identifiers = ["E005"])
+
+    assert "1 item from 1 interviewee points the other way." in theme_assessment.reasons

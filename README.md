@@ -2,7 +2,7 @@
 
 Customer-interview synthesis that keeps the founder in charge. Built for the AI Agents for Founders Challenge (HETIC 2026).
 
-> **Status:** in development. The core pipeline and its tests are in place. The web app, the hosted demo and the full documentation come next.
+> **Status:** in development. The core pipeline, the web app and their tests are in place. The hosted demo and the full documentation come next.
 
 ## What it does
 
@@ -33,11 +33,15 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-To run a live analysis of the sample interviews:
+To use the web app:
 
 1. Create a free API key at https://console.groq.com/keys.
 2. Copy `.env.example` to `.env` and paste the key after `GROQ_API_KEY=`.
-3. Run `python -m evidence_ledger.command_line analyse --directory data/sample_interviews`.
+3. Run `streamlit run app.py` and open the address it prints.
+
+The same analysis also runs from the command line: `python -m evidence_ledger.command_line analyse --directory data/sample_interviews`.
+
+For interface work without an API key, set `EVIDENCE_LEDGER_FAKE_MODEL=1` before starting the app. A fake model then answers every step, and the app shows a banner saying so. The automated tests use the same fake model.
 
 ## Data
 
