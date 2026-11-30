@@ -71,6 +71,16 @@ def test_the_full_flow_produces_a_report_built_from_the_founders_decisions(app_t
     app_test.radio(key = f"decision_{second_theme.theme_identifier}").set_value("Reject").run()
     app_test.text_input(key = f"note_{first_theme.theme_identifier}").input("Matches what I heard.").run()
 
+    # the overview counts the decisions and shows each one next to its theme, and each card shows its decision
+    theme_count = len(analysis_result.themes)
+    assert any(progress_bar.proto.text == f"Decided {theme_count} of {theme_count} themes" for progress_bar in app_test.get("progress"))
+    overview_html = next(markdown_element.value for markdown_element in app_test.markdown if markdown_element.value.startswith("<table class=\"el-overview\">"))
+    overview_rows = overview_html.split("<tr>")[2:]
+    assert "el-pill-accept" in overview_rows[0] and "el-pill-reject" in overview_rows[1]
+    assert overview_html.count("el-pill-accept") == theme_count - 1
+    assert "el-pill-open" not in overview_html
+    assert any(markdown_element.value.endswith("Rejected]") for markdown_element in app_test.markdown)
+
     app_test.button(key = "compare_beliefs").click().run()
     assert not app_test.exception
     assert len(app_test.session_state["comparison"]["belief_checks"]) == 3
@@ -79,6 +89,10 @@ def test_the_full_flow_produces_a_report_built_from_the_founders_decisions(app_t
     assert app_test.button(key = "build_report").disabled
     app_test.radio(key = "idea_option").set_value("Focus on one customer group").run()
     assert app_test.button(key = "record_idea_decision").disabled
+    assert any(
+        markdown_element.value.startswith("**Focus on one customer group**") and "Your choice" in markdown_element.value
+        for markdown_element in app_test.markdown
+    )
     app_test.text_area(key = "idea_reason").input("Designers describe the problem in the most detail.").run()
     app_test.button(key = "record_idea_decision").click().run()
     assert app_test.session_state["chosen_idea_decision"].kind == "narrow_segment"
@@ -98,6 +112,11 @@ def test_the_full_flow_produces_a_report_built_from_the_founders_decisions(app_t
     assert second_theme.title in rejected_section
     assert report_outputs["summary_html"].startswith("<!doctype html>")
     assert report_outputs["quotes_csv"].startswith("evidence_id,")
+
+    # the one-page summary is shown as the page that will be printed
+    summary_frames = app_test.get("iframe")
+    assert len(summary_frames) == 1
+    assert summary_frames[0].proto.srcdoc == report_outputs["summary_html"]
 
 
 
@@ -155,7 +174,7 @@ def test_a_changed_theme_decision_asks_for_a_new_comparison(app_test):
 def test_the_question_check_flags_questions_and_suggests_a_revised_list(app_test):
 
     app_test.run()
-    app_test.radio(key = "app_mode").set_value("Prepare interviews").run()
+    app_test.segmented_control(key = "app_mode").set_value("Prepare interviews").run()
     app_test.button(key = "use_sample_questions").click().run()
     assert app_test.text_area(key = "prepare_questions").value.startswith("Tell me about the last time")
 
@@ -166,6 +185,15 @@ def test_the_question_check_flags_questions_and_suggests_a_revised_list(app_test
     assert len(question_check.questions) == 10
     assert any(reviewed_question.severity == "fix" for reviewed_question in question_check.questions)
     assert any("Tell me about the last time a client paid you late." in code_block.value for code_block in app_test.code)
+
+    # the questions to fix are listed first, and the questions that look fine are folded away
+    severity_counts = {severity: sum(1 for reviewed_question in question_check.questions if reviewed_question.severity == severity) for severity in ("fix", "consider", "fine")}
+    subheader_texts = [subheader.value for subheader in app_test.subheader]
+    assert f"To fix ({severity_counts['fix']})" in subheader_texts
+    if severity_counts["consider"]:
+        assert subheader_texts.index(f"To fix ({severity_counts['fix']})") < subheader_texts.index(f"To consider ({severity_counts['consider']})")
+    if severity_counts["fine"]:
+        assert any(expander.label == f"Questions that look fine ({severity_counts['fine']})" for expander in app_test.expander)
 
 
 

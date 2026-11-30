@@ -12,10 +12,12 @@ next (human checkpoint 3) and build the report.
 import datetime
 import html
 import json
+import re
 import time
 from typing import Dict, List, Optional, Tuple
 
 import streamlit
+import streamlit.components.v1
 
 from evidence_ledger import app_support
 from evidence_ledger import idea_decision
@@ -33,7 +35,8 @@ SAMPLE_SOURCE_LABEL = "Use the 10 sample interviews (synthetic)"
 UPLOAD_SOURCE_LABEL = "Upload my own transcripts"
 UPLOAD_FILE_TYPES = ["txt", "vtt", "srt", "docx", "md"]
 MAXIMUM_BELIEFS = 3
-QUOTES_SHOWN_PER_THEME = 6
+QUOTES_SHOWN_PER_THEME = 4
+SUMMARY_FRAME_HEIGHT = 900
 MINIMUM_REASON_WORDS = 3
 STEP_TITLES = ["Interviews", "Your beliefs", "Analysis", "Theme decisions", "Beliefs and evidence", "Next step", "Report"]
 DECISION_LABELS = {
@@ -42,6 +45,13 @@ DECISION_LABELS = {
     "Reject": "reject",
     "Merge into another theme": "merge"
 }
+DECISION_BADGES = {
+    "accept": ":green-badge[:material/check: Accepted]",
+    "needs_more_evidence": ":orange-badge[:material/help: Needs more evidence]",
+    "reject": ":gray-badge[:material/close: Rejected]",
+    "merge": ":blue-badge[:material/merge: Merged]"
+}
+DECISION_TEXTS = {"accept": "accepted", "needs_more_evidence": "needs more evidence", "reject": "rejected", "merge": "merged"}
 STRENGTH_DISPLAY = {
     "strong": ":green-badge[:material/check_circle: Strong evidence]",
     "moderate": ":orange-badge[:material/adjust: Moderate evidence]",
@@ -84,7 +94,7 @@ Interviewer: Tell me about the last time a client paid late.
 Fullname: It was in March..."""
 PAGE_STYLES = """
 <style>
-.el-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0.25rem 0 1.25rem; padding: 0; list-style: none; }
+.el-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0.1rem 0 0.4rem; padding: 0; list-style: none; }
 .el-steps li { display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border: 1px solid #e2ddd1;
                border-radius: 999px; font-size: 0.8rem; color: #5d6472; background: #fbfaf6; margin: 0; }
 .el-steps .el-step-number { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; align-items: center;
@@ -101,9 +111,31 @@ PAGE_STYLES = """
 .el-grid td small { display: block; font-size: 0.7rem; }
 .el-grid-legend { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 0.75rem; color: #5d6472; margin: 0.25rem 0 0.75rem; }
 .el-grid-legend span.el-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
-[data-testid="stMarkdownContainer"] blockquote { border-left: 3px solid #d6cfbf; margin: 0.35rem 0 0.15rem; padding: 0.1rem 0 0.1rem 0.9rem; }
+[data-testid="stMarkdownContainer"] blockquote { border-left: 3px solid #d6cfbf; margin: 0.35rem 0 0.15rem; padding: 0.1rem 0 0.1rem 0.9rem; opacity: 1; }
 [data-testid="stMarkdownContainer"] blockquote p { color: #1d2330; }
 [data-testid="stMarkdownContainer"] blockquote + p { font-size: 0.8rem; color: #5d6472; margin-bottom: 0.8rem; }
+[data-testid="stMainBlockContainer"] { max-width: 74rem; padding-top: 3.2rem; }
+[data-testid="stElementContainer"]:has(.el-steps) { position: sticky; top: 3.4rem; z-index: 90; background: #fbfaf6; padding: 0.4rem 0 0.2rem; border-bottom: 1px solid #ece8de; }
+.el-steps a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 6px; }
+.el-steps li:hover { border-color: #1d4e89; }
+h2[id^="step-"], h3[id^="card-"] { scroll-margin-top: 7.5rem; }
+.el-overview { width: 100%; border-collapse: collapse; font-size: 0.88rem; margin: 0.1rem 0 1rem; }
+.el-overview th { text-align: left; font-weight: 600; font-size: 0.75rem; color: #5d6472; text-transform: uppercase; letter-spacing: 0.04em;
+                  padding: 6px 12px 6px 0; border: 0; border-bottom: 1px solid #d9d4c7; background: transparent; white-space: nowrap; }
+.el-overview td { padding: 8px 12px 8px 0; border: 0; border-bottom: 1px solid #ece8de; vertical-align: top; line-height: 1.35; color: #1d2330; }
+.el-overview .el-number { text-align: right; white-space: nowrap; }
+.el-overview a { color: #1d4e89; font-weight: 600; text-decoration: none; white-space: nowrap; margin-right: 4px; }
+.el-overview a:hover { text-decoration: underline; }
+.el-pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 0.78rem; white-space: nowrap; }
+.el-pill-strong, .el-pill-accept { background: #e2f0e5; color: #1e6b34; }
+.el-pill-moderate, .el-pill-needs_more_evidence { background: #fbecd8; color: #8a4b12; }
+.el-pill-weak { background: #f8e2df; color: #9b2c22; }
+.el-pill-reject { background: #ebeae6; color: #4a4f59; }
+.el-pill-merge { background: #e1ebf6; color: #1d4e89; }
+.el-pill-open { color: #8b919c; border: 1px dashed #c9c4b8; }
+iframe[data-testid="stIFrame"] { border: 1px solid #e2ddd1; border-radius: 6px; }
+.el-lead { font-size: 1.15rem; color: #3b4252; margin: -0.4rem 0 0.6rem; }
+.el-mode-note { color: #3b4252; margin: 0.2rem 0 0.4rem; }
 </style>
 """
 
@@ -295,12 +327,15 @@ def render_sidebar() -> Tuple[dict, str]:
             "is_api_key_required": not is_key_not_needed
         }
 
+        has_model_access = True
         if not app_support.is_fake_model_enabled():
             language_model_client = app_support.build_language_model_client(client_parameters = client_parameters, api_key = api_key_override)
-            if language_model_client.has_api_key():
+            has_model_access = language_model_client.has_api_key()
+            if has_model_access:
                 streamlit.success("Model access is ready.")
             else:
                 streamlit.info("No API key is set. The sample can be replayed from a recorded run. Add a free Groq key above to analyse anything else.")
+        streamlit.session_state["has_model_access"] = has_model_access
 
         streamlit.divider()
         streamlit.button("Start over", key = "start_over", on_click = start_over)
@@ -325,20 +360,37 @@ def render_introduction() -> str:
 
     streamlit.title("Evidence Ledger")
     streamlit.markdown(
-        "Evidence Ledger helps founders plan customer interviews and analyse them.\n\n"
-        "- **Before the interviews**, check the questions you plan to ask. The app flags questions that suggest the answer, "
-        "ask about the future or pitch your idea, and shows which of your beliefs no question tests.\n"
-        "- **After the interviews**, the agent pulls quotes from the transcripts, checks each one word for word, groups them "
-        "into themes and looks for evidence against each theme. You decide on every theme and on what to do next."
+        "<p class=\"el-lead\">Helps founders plan customer interviews and analyse them. The founder decides at three checkpoints.</p>",
+        unsafe_allow_html = True
     )
 
-    return streamlit.radio(
+    chosen_mode = streamlit.segmented_control(
         "What do you want to do?",
         [PREPARE_MODE_LABEL, ANALYSE_MODE_LABEL],
-        index = 1,
-        key = "app_mode",
-        horizontal = True
+        default = ANALYSE_MODE_LABEL,
+        required = True,
+        key = "app_mode"
     )
+
+    mode_notes = {
+        PREPARE_MODE_LABEL: (
+            "Before the interviews: paste the questions you plan to ask. The check flags questions that suggest the answer, "
+            "ask about the future or pitch your idea, and shows which of your beliefs no question tests."
+        ),
+        ANALYSE_MODE_LABEL: (
+            "After the interviews: the agent pulls quotes from the transcripts, checks each one word for word, groups them into "
+            "themes and looks for evidence against each theme. You decide on every theme and on what to do next."
+        )
+    }
+    streamlit.markdown(f"<p class=\"el-mode-note\">{html.escape(mode_notes[chosen_mode])}</p>", unsafe_allow_html = True)
+
+    if not streamlit.session_state.get("has_model_access", True):
+        streamlit.caption(
+            "The sample works without an API key. To analyse your own interviews, add a free Groq key under the settings "
+            "in the sidebar (the arrow at the top left)."
+        )
+
+    return chosen_mode
 
 
 
@@ -430,23 +482,22 @@ def render_question_check(question_check: schemas.QuestionReview, beliefs: List[
             )
             streamlit.markdown(f"A question that would test it without leading: **{app_support.escape_markdown(suggestion.question)}**")
 
-    streamlit.subheader("Each question")
-    for reviewed_question in question_check.questions:
-        with streamlit.container(border = True):
-            issue_label = QUESTION_ISSUE_LABELS[reviewed_question.issue]
-            streamlit.markdown(
-                f"{SEVERITY_DISPLAY[reviewed_question.severity]}"
-                + (f" {issue_label}" if issue_label else "")
-                + f"  \n**{reviewed_question.question_number}. {app_support.escape_markdown(reviewed_question.question_text)}**"
-            )
-            detail_parts = [f"About: {question_review.TOPIC_LABELS[reviewed_question.topic]}"]
-            if reviewed_question.belief_identifiers:
-                detail_parts.append(f"tests {', '.join(reviewed_question.belief_identifiers)}")
-            if reviewed_question.reason:
-                detail_parts.append(reviewed_question.reason)
-            streamlit.caption(" · ".join(app_support.escape_markdown(part) for part in detail_parts))
-            if reviewed_question.neutral_rewrite:
-                streamlit.markdown(f"Try instead: *{app_support.escape_markdown(reviewed_question.neutral_rewrite)}*")
+    # the questions to fix come first; questions that look fine are folded away, so the founder's attention goes where it is needed
+    questions_by_severity = {severity: [reviewed_question for reviewed_question in question_check.questions if reviewed_question.severity == severity] for severity in ("fix", "consider", "fine")}
+    severity_headings = {"fix": "To fix", "consider": "To consider"}
+    for severity in ("fix", "consider"):
+        if not questions_by_severity[severity]:
+            continue
+        streamlit.subheader(f"{severity_headings[severity]} ({len(questions_by_severity[severity])})")
+        question_columns = streamlit.columns(2, gap = "medium")
+        for question_index, reviewed_question in enumerate(questions_by_severity[severity]):
+            with question_columns[question_index % 2]:
+                render_reviewed_question(reviewed_question = reviewed_question)
+
+    if questions_by_severity["fine"]:
+        with streamlit.expander(f"Questions that look fine ({len(questions_by_severity['fine'])})"):
+            for reviewed_question in questions_by_severity["fine"]:
+                render_reviewed_question(reviewed_question = reviewed_question)
 
     revised_questions = [
         reviewed_question.neutral_rewrite if reviewed_question.severity == "fix" and reviewed_question.neutral_rewrite else reviewed_question.question_text
@@ -468,6 +519,29 @@ def render_question_check(question_check: schemas.QuestionReview, beliefs: List[
             f"{trace_summary['call_count']} model call{replay_text}: {trace_summary['prompt_tokens']:,} prompt tokens, "
             f"{trace_summary['completion_tokens']:,} completion tokens."
         )
+
+
+
+def render_reviewed_question(reviewed_question: schemas.ReviewedQuestion):
+    """
+    Show one checked question with its issue, what it asks about and a neutral version.
+    """
+
+    with streamlit.container(border = True):
+        issue_label = QUESTION_ISSUE_LABELS[reviewed_question.issue]
+        streamlit.markdown(
+            f"{SEVERITY_DISPLAY[reviewed_question.severity]}"
+            + (f" {issue_label}" if issue_label else "")
+            + f"  \n**{reviewed_question.question_number}. {app_support.escape_markdown(reviewed_question.question_text)}**"
+        )
+        detail_parts = [f"About: {question_review.TOPIC_LABELS[reviewed_question.topic]}"]
+        if reviewed_question.belief_identifiers:
+            detail_parts.append(f"tests {', '.join(reviewed_question.belief_identifiers)}")
+        if reviewed_question.reason:
+            detail_parts.append(reviewed_question.reason)
+        streamlit.caption(" · ".join(app_support.escape_markdown(part) for part in detail_parts))
+        if reviewed_question.neutral_rewrite:
+            streamlit.markdown(f"Try instead: *{app_support.escape_markdown(reviewed_question.neutral_rewrite)}*")
 
 
 
@@ -511,7 +585,11 @@ def render_step_tracker():
     step_items = []
     for step_number, (step_title, step_state) in enumerate(zip(STEP_TITLES, compute_step_states()), start = 1):
         state_class = {"done": "is-done", "current": "is-current", "later": ""}[step_state]
-        step_items.append(f"<li class=\"{state_class}\"><span class=\"el-step-number\">{step_number}</span>{html.escape(step_title)}</li>")
+        # each step links to its section, so the tracker doubles as a table of contents
+        step_items.append(
+            f"<li class=\"{state_class}\"><a href=\"#step-{step_number}\"><span class=\"el-step-number\">{step_number}</span>"
+            f"{html.escape(step_title)}</a></li>"
+        )
 
     streamlit.markdown("<ul class=\"el-steps\">" + "".join(step_items) + "</ul>", unsafe_allow_html = True)
 
@@ -522,7 +600,7 @@ def render_interview_step():
     Step 1: choose the sample interviews or upload transcripts, then show what the AI will see.
     """
 
-    streamlit.header("1. Interviews")
+    streamlit.header("1. Interviews", anchor = "step-1")
     is_locked = streamlit.session_state["analysis_result"] is not None
 
     source_label = streamlit.radio(
@@ -667,7 +745,7 @@ def render_belief_step():
     Step 2, human checkpoint 1: record beliefs before the agent reads anything.
     """
 
-    streamlit.header("2. Your beliefs (checkpoint 1)")
+    streamlit.header("2. Your beliefs (checkpoint 1)", anchor = "step-2")
     streamlit.markdown(
         "Before the agent reads anything, write down what you expect your customers to say. "
         "Your beliefs are locked once recorded, and the analysis never sees them. "
@@ -711,7 +789,7 @@ def render_analysis_step(client_parameters: dict, api_key_override: str):
     Step 3: run the analysis, then show what it found, by customer group, in commitments and in the interviews themselves.
     """
 
-    streamlit.header("3. Analysis")
+    streamlit.header("3. Analysis", anchor = "step-3")
     has_beliefs = streamlit.session_state["beliefs"] is not None
     analysis_result = streamlit.session_state["analysis_result"]
 
@@ -1089,8 +1167,12 @@ def render_theme_card(
 
     theme_identifier = theme.theme_identifier
     theme_assessment = theme.assessment
+    current_label = streamlit.session_state.get(f"decision_{theme_identifier}")
 
-    streamlit.subheader(f"{theme_identifier}: {app_support.escape_markdown(theme.title)}")
+    title_columns = streamlit.columns([5, 1.3], vertical_alignment = "center")
+    title_columns[0].subheader(f"{theme_identifier}: {app_support.escape_markdown(theme.title)}", anchor = build_theme_anchor(theme_identifier = theme_identifier))
+    if current_label is not None:
+        title_columns[1].markdown(DECISION_BADGES[DECISION_LABELS[current_label]])
     streamlit.markdown(f"{STRENGTH_DISPLAY[theme_assessment.strength]} {app_support.escape_markdown(theme.description)}")
     streamlit.markdown(
         "\n".join(f"- {app_support.escape_markdown(reason)}" for reason in theme_assessment.reasons)
@@ -1098,21 +1180,25 @@ def render_theme_card(
     )
 
     theme_evidence = [evidence_by_identifier[identifier] for identifier in theme.evidence_identifiers if identifier in evidence_by_identifier]
-    streamlit.markdown("**What interviewees said**")
-    for evidence_item in theme_evidence[:QUOTES_SHOWN_PER_THEME]:
-        render_quote(evidence_item = evidence_item)
-    if len(theme_evidence) > QUOTES_SHOWN_PER_THEME:
-        with streamlit.expander(f"{len(theme_evidence) - QUOTES_SHOWN_PER_THEME} more quotes"):
-            for evidence_item in theme_evidence[QUOTES_SHOWN_PER_THEME:]:
-                render_quote(evidence_item = evidence_item)
-
-    streamlit.markdown("**What points the other way**")
     counter_links = [counter_link for counter_link in theme.counter_evidence if counter_link.evidence_identifier in evidence_by_identifier]
-    if counter_links:
-        for counter_link in counter_links:
-            render_quote(evidence_item = evidence_by_identifier[counter_link.evidence_identifier], reason = counter_link.reason)
-    else:
-        streamlit.caption("No quotes against this theme were found. That does not prove it.")
+
+    # the evidence for and against sit side by side, so that neither is read without the other
+    evidence_columns = streamlit.columns(2, gap = "large")
+    with evidence_columns[0]:
+        streamlit.markdown(f"**What interviewees said ({len(theme_evidence)})**")
+        for evidence_item in theme_evidence[:QUOTES_SHOWN_PER_THEME]:
+            render_quote(evidence_item = evidence_item)
+        if len(theme_evidence) > QUOTES_SHOWN_PER_THEME:
+            with streamlit.expander(f"{len(theme_evidence) - QUOTES_SHOWN_PER_THEME} more quotes"):
+                for evidence_item in theme_evidence[QUOTES_SHOWN_PER_THEME:]:
+                    render_quote(evidence_item = evidence_item)
+    with evidence_columns[1]:
+        streamlit.markdown(f"**What points the other way ({len(counter_links)})**")
+        if counter_links:
+            for counter_link in counter_links:
+                render_quote(evidence_item = evidence_by_identifier[counter_link.evidence_identifier], reason = counter_link.reason)
+        else:
+            streamlit.caption("No quotes against this theme were found. That does not prove it.")
 
     chosen_label = streamlit.radio(
         "Your decision",
@@ -1200,11 +1286,16 @@ def render_review_step():
     analysis_result = streamlit.session_state["analysis_result"]
     evidence_by_identifier = {evidence_item.evidence_identifier: evidence_item for evidence_item in analysis_result.evidence}
 
-    streamlit.header("4. Decide on every theme (checkpoint 2)")
+    streamlit.header("4. Decide on every theme (checkpoint 2)", anchor = "step-4")
     streamlit.markdown(
         "Themes are ordered from the best to the worst supported. "
         "Read the quotes and the counter-evidence, then accept, merge, reject or ask for more evidence for each one."
     )
+
+    decisions = collect_decisions(analysis_result = analysis_result)
+    theme_count = len(analysis_result.themes)
+    streamlit.progress(len(decisions) / theme_count if theme_count else 1.0, text = f"Decided {len(decisions)} of {theme_count} themes")
+    streamlit.markdown(build_theme_overview_html(themes = analysis_result.themes, decisions = decisions), unsafe_allow_html = True)
 
     for theme in analysis_result.themes:
         with streamlit.container(border = True):
@@ -1217,6 +1308,59 @@ def render_review_step():
 
 
 
+def build_theme_anchor(theme_identifier: str) -> str:
+    """
+    Return the anchor of a theme card, so that the overview table can link to it.
+    """
+
+    return "card-" + re.sub(r"[^a-z0-9]+", "-", theme_identifier.lower()).strip("-")
+
+
+
+def build_theme_overview_html(themes: List[schemas.Theme], decisions: Dict[str, schemas.FounderDecision]) -> str:
+    """
+    Build the table above the theme cards: every theme with its evidence and the decision so far.
+
+    Parameters
+    ----------
+    themes : List[schemas.Theme]
+        The themes in the order of the cards.
+    decisions : Dict[str, schemas.FounderDecision]
+        The founder's decisions so far, by theme identifier.
+
+    Returns
+    -------
+    str
+        An HTML table in which every theme links to its card.
+    """
+
+    table_rows = []
+    for theme in themes:
+        theme_assessment = theme.assessment
+        decision = decisions.get(theme.theme_identifier)
+        decision_cell = (
+            f"<span class=\"el-pill el-pill-{decision.decision}\">{DECISION_TEXTS[decision.decision].capitalize()}</span>"
+            if decision is not None else "<span class=\"el-pill el-pill-open\">Not yet</span>"
+        )
+        table_rows.append(
+            "<tr>"
+            f"<td><a href=\"#{build_theme_anchor(theme_identifier = theme.theme_identifier)}\">{html.escape(theme.theme_identifier)}</a>{html.escape(theme.title)}</td>"
+            f"<td><span class=\"el-pill el-pill-{theme_assessment.strength}\">{theme_assessment.strength.capitalize()}</span></td>"
+            f"<td class=\"el-number\">{theme_assessment.interviewee_count} of {theme_assessment.total_interviewee_count}</td>"
+            f"<td class=\"el-number\">{theme_assessment.counter_interviewee_count}</td>"
+            f"<td>{decision_cell}</td>"
+            "</tr>"
+        )
+
+    return (
+        "<table class=\"el-overview\"><thead><tr><th>Theme</th><th>Evidence</th>"
+        "<th class=\"el-number\" title=\"Interviewees whose quotes back the theme\">Backed by</th>"
+        "<th class=\"el-number\" title=\"Interviewees whose quotes point the other way\">Against</th>"
+        "<th>Your decision</th></tr></thead><tbody>" + "".join(table_rows) + "</tbody></table>"
+    )
+
+
+
 def render_comparison_step(client_parameters: dict, api_key_override: str):
     """
     Step 5: compare the recorded beliefs with the evidence, after the theme decisions.
@@ -1226,7 +1370,7 @@ def render_comparison_step(client_parameters: dict, api_key_override: str):
     decisions = collect_decisions(analysis_result = analysis_result)
     undecided_count = len(analysis_result.themes) - len(decisions)
 
-    streamlit.header("5. Your beliefs against the evidence")
+    streamlit.header("5. Your beliefs against the evidence", anchor = "step-5")
     streamlit.markdown("Rejected and merged themes no longer count. The verdicts follow fixed rules: weak themes alone cannot settle a belief.")
 
     is_allowed = undecided_count == 0
@@ -1283,15 +1427,17 @@ def render_idea_decision_step():
     decision_options = app_support.build_decision_options(analysis_result = analysis_result, comparison = comparison)
     chosen_idea_decision = streamlit.session_state["chosen_idea_decision"]
 
-    streamlit.header("6. Decide what to do next (checkpoint 3)")
+    streamlit.header("6. Decide what to do next (checkpoint 3)", anchor = "step-6")
     streamlit.markdown(
         "The agent does not recommend an option. For each one it lists what in the evidence speaks for it and against it. "
         "Choose one and write down why, so you can check your reasoning later."
     )
 
+    current_title = chosen_idea_decision.title if chosen_idea_decision is not None else streamlit.session_state.get("idea_option")
     for decision_option in decision_options:
         with streamlit.container(border = True):
-            streamlit.markdown(f"**{decision_option.title}**  \n:gray[{decision_option.description}]")
+            choice_badge = " :blue-badge[:material/check: Your choice]" if decision_option.title == current_title else ""
+            streamlit.markdown(f"**{decision_option.title}**{choice_badge}  \n:gray[{decision_option.description}]")
             evidence_columns = streamlit.columns(2)
             evidence_columns[0].markdown("**For**\n" + "\n".join(f"- {app_support.escape_markdown(line)}" for line in decision_option.evidence_for))
             evidence_columns[1].markdown("**Against**\n" + "\n".join(f"- {app_support.escape_markdown(line)}" for line in decision_option.evidence_against))
@@ -1350,7 +1496,7 @@ def render_report_step():
     comparison = streamlit.session_state["comparison"]
     chosen_idea_decision = streamlit.session_state["chosen_idea_decision"]
 
-    streamlit.header("7. Your report")
+    streamlit.header("7. Your report", anchor = "step-7")
     if chosen_idea_decision is None:
         streamlit.info("Record your decision on the idea first, so the report can say what you decided and why.")
 
@@ -1411,8 +1557,8 @@ def render_report_step():
 
     summary_tab, report_tab = streamlit.tabs(["One-page summary", "Full report"])
     with summary_tab:
-        with streamlit.container(border = True):
-            streamlit.markdown(prepare_markdown_for_display(markdown_text = report_outputs["summary_markdown"]))
+        # the summary is shown as the page that will be printed, in its own frame so that its styles stay apart from the app's
+        streamlit.components.v1.html(report_outputs["summary_html"], height = SUMMARY_FRAME_HEIGHT, scrolling = True)
     with report_tab:
         with streamlit.container(border = True):
             streamlit.markdown(prepare_markdown_for_display(markdown_text = report_outputs["report_markdown"]))
@@ -1451,7 +1597,7 @@ def main():
     Lay out the app from top to bottom, showing each step once the previous one is done.
     """
 
-    streamlit.set_page_config(page_title = "Evidence Ledger", page_icon = "\U0001F9FE", layout = "centered")
+    streamlit.set_page_config(page_title = "Evidence Ledger", page_icon = ":material/fact_check:", layout = "wide", initial_sidebar_state = "collapsed")
     streamlit.markdown(PAGE_STYLES, unsafe_allow_html = True)
     initialise_session_state()
 
