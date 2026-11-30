@@ -25,8 +25,11 @@ THEME_LINE_PATTERN = re.compile(r"^(THEME-\d+): .*Evidence in this theme: (.*)$"
 BELIEF_LINE_PATTERN = re.compile(r"^(B\d+): ")
 BELIEF_THEME_LINE_PATTERN = re.compile(r"^(THEME-\d+) \(")
 TARGET_LINE_PATTERN = re.compile(r"^((?:THEME-\d+)|(?:B\d+)): ")
+PLANNED_QUESTION_LINE_PATTERN = re.compile(r"^(\d+)\. (.*)$")
 INVENTED_QUOTE = "This sentence never appears anywhere in the interview at all."
 NON_PROBLEM_PATTERN = r"pay on time|not a big problem|never had a late payment|not what keeps me up"
+COMMITMENT_PATTERN = r"introduce you|send you my|my email is|call me on"
+COMPLIMENT_PATTERN = r"sounds useful|nice idea|i'd pay for that"
 
 
 
@@ -72,7 +75,8 @@ class FakeLanguageModelClient:
             "regrouping": self.__reply_to_regrouping,
             "counter_evidence": self.__reply_to_counter_evidence,
             "belief_check": self.__reply_to_belief_check,
-            "next_questions": self.__reply_to_next_questions
+            "next_questions": self.__reply_to_next_questions,
+            "question_check": self.__reply_to_question_check
         }
         reply_data = reply_builders[step_kind](user_prompt = user_prompt)
 
@@ -97,16 +101,23 @@ class FakeLanguageModelClient:
         interviewer_turns = [(turn_identifier, text) for turn_identifier, speaker, text in transcript_turns if speaker == "Interviewer"]
 
         # the deliberately wrong items come first so that the item limit never cuts them off
-        items = [
-            {"kind": "pain", "signal": "behaviour", "summary": "Invented statement.", "quote": INVENTED_QUOTE, "turn_identifier": interviewee_turns[0][0]},
-            {"kind": "pain", "signal": "opinion", "summary": "The interviewer's words.", "quote": " ".join(interviewer_turns[0][1].split()[:8]), "turn_identifier": interviewee_turns[0][0]}
-        ]
+        items = []
+        if interviewee_turns:
+            items.append({"kind": "pain", "signal": "behaviour", "summary": "Invented statement.", "quote": INVENTED_QUOTE, "turn_identifier": interviewee_turns[0][0]})
+        if interviewee_turns and interviewer_turns:
+            items.append(
+                {"kind": "pain", "signal": "opinion", "summary": "The interviewer's words.", "quote": " ".join(interviewer_turns[0][1].split()[:8]), "turn_identifier": interviewee_turns[0][0]}
+            )
 
-        # statements that deny a problem are reported as "non-problem", in the spelling some models use
+        # statements that deny a problem are reported as "non-problem", and commitments and compliments in other spellings some models use
         for turn_identifier, text in interviewee_turns:
             for sentence in re.split(r"(?<=[.?!])\s+", text):
                 if re.search(NON_PROBLEM_PATTERN, sentence, flags = re.IGNORECASE):
                     items.append({"kind": "non-problem", "signal": "behaviour", "summary": "Not a problem for them.", "quote": sentence, "turn_identifier": turn_identifier})
+                elif re.search(COMMITMENT_PATTERN, sentence, flags = re.IGNORECASE) and len(sentence.split()) >= 6:
+                    items.append({"kind": "Commitments", "signal": "behaviour", "summary": "Offers something real.", "quote": sentence, "turn_identifier": turn_identifier})
+                elif re.search(COMPLIMENT_PATTERN, sentence, flags = re.IGNORECASE) and len(sentence.split()) >= 6:
+                    items.append({"kind": "praise", "signal": "opinion", "summary": "Praises the idea.", "quote": sentence, "turn_identifier": turn_identifier})
 
         for turn_identifier, text in interviewee_turns:
             first_sentence = re.split(r"(?<=[.?!])\s+", text)[0]
@@ -133,16 +144,68 @@ class FakeLanguageModelClient:
         flags = [{"question_identifier": "99-T99", "reason": "Unknown question.", "neutral_rewrite": "Unused."}]
         for line in user_prompt.split("\n"):
             question_match = QUESTION_LINE_PATTERN.match(line)
-            if question_match and re.search(r"Wouldn't|Would you use", question_match.group(2)):
+            if not question_match:
+                continue
+            if re.search(r"Wouldn't|Would you use", question_match.group(2)):
                 flags.append(
                     {
                         "question_identifier": question_match.group(1).lower(),
+                        "issue": "Leading",
                         "reason": "Suggests the hoped-for answer.",
                         "neutral_rewrite": "What did you do the last time this happened?"
                     }
                 )
+            elif re.search(r"I'm building", question_match.group(2)):
+                flags.append(
+                    {
+                        "question_identifier": question_match.group(1),
+                        "issue": "pitch",
+                        "reason": "Describes the idea first.",
+                        "neutral_rewrite": "How do you find clients and get paid?"
+                    }
+                )
 
         return {"leading_questions": flags}
+
+
+    def __reply_to_question_check(self, user_prompt: str) -> dict:
+
+        questions = []
+        belief_questions = []
+        for line in user_prompt.split("\n"):
+            belief_match = BELIEF_LINE_PATTERN.match(line)
+            if belief_match:
+                belief_questions.append({"belief_identifier": belief_match.group(1), "question": "Walk me through the last time you dealt with this. What happened?"})
+                continue
+
+            question_match = PLANNED_QUESTION_LINE_PATTERN.match(line)
+            if not question_match:
+                continue
+
+            question_text = question_match.group(2)
+            if question_text.startswith("Wouldn't"):
+                issue, topic = "leading", "opinion"
+            elif re.search(r"would you|how much would", question_text, flags = re.IGNORECASE):
+                issue, topic = "Hypothetical", "future"
+            else:
+                issue, topic = "none", "past_behaviour" if "last time" in question_text else "current practice"
+
+            questions.append(
+                {
+                    "question_number": int(question_match.group(1)),
+                    "issue": issue,
+                    "topic": topic,
+                    "reason": "" if issue == "none" else "Not about real experience.",
+                    "neutral_rewrite": "" if issue == "none" else "What did you do the last time this happened?",
+                    "belief_identifiers": ["B1"] if "last time" in question_text else []
+                }
+            )
+
+        # one suggestion is itself hypothetical, so that the screening of suggestions is exercised
+        belief_questions.append({"belief_identifier": "B2", "question": "Would you pay for automatic reminders?"})
+        questions.append({"question_number": 99, "issue": "none", "topic": "other", "reason": "", "neutral_rewrite": "", "belief_identifiers": []})
+
+        return {"questions": questions, "belief_questions": belief_questions}
 
 
     def __reply_to_grouping(self, user_prompt: str) -> dict:

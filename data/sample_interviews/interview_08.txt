@@ -1,13 +1,13 @@
 Interview: 08
 Interviewee: Marek Nowak
 Role: Freelance backend developer
-Segment: Developer
+Segment: Developers
 Experience: 7 years freelancing
 Location: Kraków, Poland
 Date: 2026-11-21
 Redact:
 ---
-Interviewer: Hi Marek. How do you find clients and get paid?
+Interviewer: Hi Marek, thanks for joining. Before we start, let me tell you what I'm building: a tool that connects to your invoicing and sends polite reminders to clients who pay late, getting firmer each time, so you never have to chase anyone yourself. Most freelancers I talk to say chasing money is the worst part of the job, so I'm pretty sure there's a real need. Anyway, how do you find clients and get paid?
 Marek: Almost all my work comes through a freelance platform. The client pays into escrow before I start, and the platform releases the money when they approve each milestone. I have never had a late payment there.
 Interviewer: What's the downside?
 Marek: The fees. The platform takes ten to twenty percent depending on the client. Last year that was more than eight thousand euros.

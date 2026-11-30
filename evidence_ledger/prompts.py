@@ -5,6 +5,9 @@ The analysis steps (extraction, interview quality, grouping and
 counter-evidence) never see the founder's beliefs or venture idea, so they
 cannot be steered towards the answer the founder hopes for. Only the belief
 check, which runs after the analysis, compares the beliefs with the themes.
+The question check before the interviews does see the beliefs, because its
+job is to make sure the planned questions test them; it never reads an
+interview.
 """
 
 from typing import Dict, Iterable, List, Optional
@@ -26,7 +29,9 @@ Rules:
    - "need": something the interviewee wants, wishes for or says would help;
    - "spending": money or time the interviewee already spends on a solution;
    - "non_problem": the interviewee says a problem does not affect them, is minor for them, or is already solved for them (for example "most of my clients pay on time"). Always extract these when they exist: they matter as much as pains.
-5. "signal" is "behaviour" if the quote describes something that actually happened or that the interviewee actually does. It is "opinion" if the quote is a view, a wish, a prediction, a generalisation about other people, or an answer to a hypothetical question.
+   - "commitment": the interviewee gives or agrees to something real during the interview: a follow-up meeting, an introduction to another person, a document or data, trying a prototype, a payment or a pre-order. Always extract these when they exist.
+   - "compliment": praise for an idea, or a promise or guess about future use or payment, for example "sounds useful", "I'd pay for that" or "maybe five euros a month". Always extract these when they exist, so that the founder sees them apart from real evidence.
+5. "signal" is "behaviour" if the quote describes something that actually happened or that the interviewee actually does; a commitment is always "behaviour". It is "opinion" if the quote is a view, a wish, a prediction, a generalisation about other people, or an answer to a hypothetical question; a compliment is always "opinion".
 6. "summary" restates the quote neutrally in at most 15 words, without adding interpretation.
 7. Return at most {maximum_items} items, choosing the most informative ones. Skip greetings and small talk.
 
@@ -34,23 +39,51 @@ Reply with a JSON object only, in exactly this structure:
 {"items": [{"kind": "pain", "signal": "behaviour", "summary": "...", "quote": "...", "turn_identifier": "T04"}]}"""
 
 
-LEADING_QUESTION_SYSTEM_PROMPT = """You review the interviewer's questions in customer-discovery interviews, following good practice for talking to customers.
+LEADING_QUESTION_SYSTEM_PROMPT = """You review the interviewer's turns in customer-discovery interviews, following good practice for talking to customers.
 
-Flag a question if it:
-- suggests the answer it hopes for, for example "Wouldn't it be great if...?", "...right?" or "Don't you think...?";
-- asks the interviewee to predict future behaviour or to imagine a product, for example "Would you use...?", "How much would you pay...?" or "If there were a tool...";
-- pitches the founder's idea instead of asking about the interviewee's experience.
+Flag a turn if it:
+- suggests the answer it hopes for, for example "Wouldn't it be great if...?", "...right?" or "Don't you think...?" (issue "leading");
+- asks the interviewee to predict future behaviour, imagine a product or name a price, for example "Would you use...?", "How much would you pay...?" or "If there were a tool..." (issue "hypothetical");
+- describes the founder's idea or product instead of asking about the interviewee's experience (issue "pitch"). Use "pitch" only when the turn itself describes the idea; a short follow-up question after a pitch is judged on its own words.
 
-Do not flag neutral, open questions about past experience or current behaviour, and do not flag polite small talk.
+Do not flag neutral, open questions about past experience or current behaviour, polite small talk or thanks. Do not flag a request for a follow-up, an introduction or another next step: asking for a commitment is good practice.
 
-For each flagged question give:
+For each flagged turn give:
 - "question_identifier": the identifier shown in square brackets, such as "04-T09";
+- "issue": "leading", "hypothetical" or "pitch";
 - "reason": at most 15 words;
 - "neutral_rewrite": an open question about past behaviour that avoids the bias.
 
 Reply with a JSON object only, in exactly this structure:
-{"leading_questions": [{"question_identifier": "04-T09", "reason": "...", "neutral_rewrite": "..."}]}
-If no question needs flagging, reply {"leading_questions": []}."""
+{"leading_questions": [{"question_identifier": "04-T09", "issue": "leading", "reason": "...", "neutral_rewrite": "..."}]}
+If no turn needs flagging, reply {"leading_questions": []}."""
+
+
+QUESTION_REVIEW_SYSTEM_PROMPT = """You help a founder prepare customer-discovery interviews by checking the questions they plan to ask, before any interview takes place.
+
+For each numbered question give:
+- "question_number": the number shown;
+- "issue": the main problem, one of:
+  - "leading": suggests the answer the founder hopes for;
+  - "hypothetical": asks the interviewee to predict future behaviour, imagine a product or name a price, for example "Would you use...?" or "How much would you pay...?";
+  - "pitch": describes the founder's idea instead of asking about the interviewee's experience;
+  - "double": asks about two different things at once; a short follow-up such as "and why?" does not make a question double;
+  - "closed": invites a plain yes or no where an open question would teach more;
+  - "vague": too general to get a specific answer;
+  - "none": an open question about the interviewee's real experience;
+- "topic": what the question asks about, one of "past_behaviour" (specific past events), "current_practice" (what they do or use today), "spending" (money or time they spend now), "context" (their work, goals and situation), "opinion" (views and feelings), "future" (predictions and hypotheticals) or "other";
+- "reason": at most 15 words, or an empty string for "none";
+- "neutral_rewrite": for any issue other than "none", one open question about a specific past event or about current practice that keeps the intent; otherwise an empty string;
+- "belief_identifiers": the beliefs this question would test without leading, such as ["B1"], or an empty list.
+
+Then, for every belief, suggest one open question about a specific past event or current practice that would test it without leading, in "belief_questions".
+
+Rules:
+1. Judge each question as written, not as the founder might have meant it.
+2. Every question you suggest asks about one thing only, and never pitches, leads, or asks about feelings, the future or a price someone would pay.
+
+Reply with a JSON object only, in exactly this structure:
+{"questions": [{"question_number": 1, "issue": "none", "topic": "past_behaviour", "reason": "", "neutral_rewrite": "", "belief_identifiers": ["B1"]}], "belief_questions": [{"belief_identifier": "B1", "question": "..."}]}"""
 
 
 GROUPING_SYSTEM_PROMPT = """You help an early-stage founder make sense of verified evidence from customer interviews.
@@ -130,9 +163,14 @@ Reply with a JSON object only, in exactly this structure:
 
 
 
-def build_extraction_prompts(interview: schemas.Interview, maximum_items: int) -> Dict[str, str]:
+def build_extraction_prompts(
+        interview: schemas.Interview,
+        maximum_items: int,
+        turns: Optional[List[schemas.InterviewTurn]] = None,
+        part_description: str = ""
+) -> Dict[str, str]:
     """
-    Build the prompts that extract evidence from one interview.
+    Build the prompts that extract evidence from one interview, or from one part of a long one.
 
     Parameters
     ----------
@@ -140,6 +178,11 @@ def build_extraction_prompts(interview: schemas.Interview, maximum_items: int) -
         The scrubbed interview.
     maximum_items : int
         The largest number of evidence items to request.
+    turns : list of InterviewTurn, optional
+        The turns to show, when a long interview is read in parts. All turns
+        are shown if omitted.
+    part_description : str, optional
+        A note such as "part 2 of 3", shown with the transcript.
 
     Returns
     -------
@@ -149,12 +192,13 @@ def build_extraction_prompts(interview: schemas.Interview, maximum_items: int) -
 
     transcript_lines = [
         f"[{turn.turn_identifier}] {turn.speaker_role.capitalize()}: {turn.text}"
-        for turn in interview.turns
+        for turn in (turns if turns is not None else interview.turns)
     ]
+    transcript_heading = f"Transcript ({part_description}):" if part_description else "Transcript:"
     user_prompt = (
         f"Interview {interview.interview_identifier}. Segment: {interview.segment}. "
         f"Role: {interview.role}. Experience: {interview.experience}.\n\n"
-        "Transcript:\n" + "\n".join(transcript_lines)
+        f"{transcript_heading}\n" + "\n".join(transcript_lines)
     )
 
     return {
@@ -188,7 +232,34 @@ def build_leading_question_prompts(interviews: List[schemas.Interview]) -> Dict[
 
     return {
         "system_prompt": LEADING_QUESTION_SYSTEM_PROMPT,
-        "user_prompt": "Interviewer questions:\n" + "\n".join(question_lines)
+        "user_prompt": "Interviewer turns:\n" + "\n".join(question_lines)
+    }
+
+
+
+def build_question_review_prompts(question_texts: List[str], beliefs: List[schemas.Belief]) -> Dict[str, str]:
+    """
+    Build the prompts that check a founder's planned interview questions.
+
+    Parameters
+    ----------
+    question_texts : list of str
+        The planned questions, in order; they are numbered from 1.
+    beliefs : list of Belief
+        The founder's beliefs, which the questions should test without leading.
+
+    Returns
+    -------
+    dict of str to str
+        The ``system_prompt`` and ``user_prompt``.
+    """
+
+    belief_lines = [f"{belief.belief_identifier}: {belief.text}" for belief in beliefs] or ["None recorded."]
+    question_lines = [f"{question_number}. {question_text}" for question_number, question_text in enumerate(question_texts, start = 1)]
+
+    return {
+        "system_prompt": QUESTION_REVIEW_SYSTEM_PROMPT,
+        "user_prompt": "Beliefs:\n" + "\n".join(belief_lines) + "\n\nPlanned questions:\n" + "\n".join(question_lines)
     }
 
 

@@ -35,7 +35,7 @@ def test_sample_interview_is_parsed_and_scrubbed():
 
     assert interview.interview_identifier == "01"
     assert interview.interviewee_label == "Interviewee 01"
-    assert interview.segment == "Designer"
+    assert interview.segment == "Designers"
     assert interview.turns[0].speaker_role == "interviewer"
     assert interview.turns[1].speaker_role == "interviewee"
     assert [turn.turn_identifier for turn in interview.turns[:3]] == ["T01", "T02", "T03"]

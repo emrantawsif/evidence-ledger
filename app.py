@@ -1,27 +1,41 @@
 """
 Evidence Ledger: the Streamlit app.
 
-Run locally with ``streamlit run app.py``. The app walks the founder through
-five steps: choose the interviews, record beliefs (human checkpoint 1), run the
-analysis, decide on every theme (human checkpoint 2) and build the report.
+Run locally with ``streamlit run app.py``. The app has two parts. Before the
+interviews, the founder checks the questions they plan to ask. After the
+interviews, the founder walks through seven steps: choose the interviews,
+record beliefs (human checkpoint 1), run the analysis, decide on every theme
+(human checkpoint 2), compare the beliefs with the evidence, decide what to do
+next (human checkpoint 3) and build the report.
 """
 
 import datetime
+import html
+import json
 import time
 from typing import Dict, List, Optional, Tuple
 
 import streamlit
 
 from evidence_ledger import app_support
+from evidence_ledger import idea_decision
+from evidence_ledger import interview_quality
 from evidence_ledger import language_model
 from evidence_ledger import pipeline
+from evidence_ledger import question_review
 from evidence_ledger import schemas
+from evidence_ledger import segments
 
 
+PREPARE_MODE_LABEL = "Prepare interviews"
+ANALYSE_MODE_LABEL = "Analyse interviews"
 SAMPLE_SOURCE_LABEL = "Use the 10 sample interviews (synthetic)"
-UPLOAD_SOURCE_LABEL = "Upload my own transcripts (.txt)"
+UPLOAD_SOURCE_LABEL = "Upload my own transcripts"
+UPLOAD_FILE_TYPES = ["txt", "vtt", "srt", "docx", "md"]
 MAXIMUM_BELIEFS = 3
 QUOTES_SHOWN_PER_THEME = 6
+MINIMUM_REASON_WORDS = 3
+STEP_TITLES = ["Interviews", "Your beliefs", "Analysis", "Theme decisions", "Beliefs and evidence", "Next step", "Report"]
 DECISION_LABELS = {
     "Accept": "accept",
     "Needs more evidence": "needs_more_evidence",
@@ -29,28 +43,69 @@ DECISION_LABELS = {
     "Merge into another theme": "merge"
 }
 STRENGTH_DISPLAY = {
-    "strong": ":green[**Strong evidence**]",
-    "moderate": ":orange[**Moderate evidence**]",
-    "weak": ":red[**Weak evidence**]"
+    "strong": ":green-badge[:material/check_circle: Strong evidence]",
+    "moderate": ":orange-badge[:material/adjust: Moderate evidence]",
+    "weak": ":red-badge[:material/error: Weak evidence]"
 }
 VERDICT_DISPLAY = {
-    "supported": ":green[**Supported by the evidence**]",
-    "contradicted": ":red[**Contradicted by the evidence**]",
-    "mixed": ":orange[**Mixed: evidence on both sides**]",
-    "unclear": ":gray[**Unclear: only weak evidence either way**]",
-    "no_evidence": ":gray[**No evidence either way**]"
+    "supported": ":green-badge[Supported by the evidence]",
+    "contradicted": ":red-badge[Contradicted by the evidence]",
+    "mixed": ":orange-badge[Evidence on both sides]",
+    "unclear": ":gray-badge[Unclear: only weak evidence either way]",
+    "no_evidence": ":gray-badge[Not addressed in the interviews]"
 }
+SEVERITY_DISPLAY = {
+    "fix": ":red-badge[Fix]",
+    "consider": ":orange-badge[Consider]",
+    "fine": ":green-badge[Fine]"
+}
+QUESTION_ISSUE_LABELS = {
+    "leading": "suggests the answer",
+    "hypothetical": "asks about the future",
+    "pitch": "pitches the idea",
+    "double": "two questions in one",
+    "closed": "invites a yes or no",
+    "vague": "too general",
+    "none": ""
+}
+HEAT_STEPS = [
+    (0.0, "#f2efe7", "#5d6472"),
+    (0.25, "#cde2fb", "#1d2330"),
+    (0.5, "#86b6ef", "#1d2330"),
+    (0.75, "#256abf", "#ffffff"),
+    (1.0, "#104281", "#ffffff")
+]
 TRANSCRIPT_FORMAT_EXAMPLE = """Interview: 01
 Interviewee: Full Name
 Role: Freelance designer
-Segment: Designer
-Experience: 3 years
-Location: Berlin
-Date: 2026-11-17
-Redact: Other Person; Another Person
+Segment: Designers
 ---
 Interviewer: Tell me about the last time a client paid late.
 Fullname: It was in March..."""
+PAGE_STYLES = """
+<style>
+.el-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0.25rem 0 1.25rem; padding: 0; list-style: none; }
+.el-steps li { display: flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border: 1px solid #e2ddd1;
+               border-radius: 999px; font-size: 0.8rem; color: #5d6472; background: #fbfaf6; margin: 0; }
+.el-steps .el-step-number { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; align-items: center;
+                            justify-content: center; font-size: 0.7rem; font-weight: 600; background: #ece8de; color: #5d6472; }
+.el-steps li.is-done { color: #1d2330; }
+.el-steps li.is-done .el-step-number { background: #2f7d4f; color: #ffffff; }
+.el-steps li.is-current { border-color: #1d4e89; color: #1d4e89; font-weight: 600; }
+.el-steps li.is-current .el-step-number { background: #1d4e89; color: #ffffff; }
+.el-grid { border-collapse: separate; border-spacing: 3px; width: 100%; font-size: 0.84rem; margin-bottom: 0.25rem; }
+.el-grid th { font-weight: 600; text-align: center; padding: 4px; color: #1d2330; vertical-align: bottom; }
+.el-grid th.el-theme-head { text-align: left; }
+.el-grid td { text-align: center; padding: 8px 4px; border-radius: 5px; line-height: 1.25; }
+.el-grid td.el-theme { text-align: left; background: transparent; padding-left: 0; color: #1d2330; }
+.el-grid td small { display: block; font-size: 0.7rem; }
+.el-grid-legend { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 0.75rem; color: #5d6472; margin: 0.25rem 0 0.75rem; }
+.el-grid-legend span.el-swatch { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
+[data-testid="stMarkdownContainer"] blockquote { border-left: 3px solid #d6cfbf; margin: 0.35rem 0 0.15rem; padding: 0.1rem 0 0.1rem 0.9rem; }
+[data-testid="stMarkdownContainer"] blockquote p { color: #1d2330; }
+[data-testid="stMarkdownContainer"] blockquote + p { font-size: 0.8rem; color: #5d6472; margin-bottom: 0.8rem; }
+</style>
+"""
 
 
 
@@ -72,13 +127,19 @@ def initialise_session_state():
         "interviews": None,
         "interview_errors": [],
         "loaded_source": None,
+        "upload_signature": None,
+        "upload_drafts": [],
+        "upload_read_errors": [],
         "beliefs": None,
         "analysis_result": None,
         "analysis_seconds": None,
         "decision_times": {},
-        "report_markdown": None,
-        "belief_checks": None,
-        "report_generated_at": None
+        "comparison": None,
+        "comparison_signature": None,
+        "chosen_idea_decision": None,
+        "report_outputs": None,
+        "report_generated_at": None,
+        "question_check": None
     }
 
     for state_key, default_value in default_values.items():
@@ -106,6 +167,30 @@ def fill_sample_beliefs():
     streamlit.session_state["venture_idea_input"] = venture_idea
     for belief_number in range(1, MAXIMUM_BELIEFS + 1):
         streamlit.session_state[f"belief_{belief_number}"] = belief_texts[belief_number - 1] if belief_number <= len(belief_texts) else ""
+
+
+
+def copy_prepared_beliefs():
+    """
+    Copy the beliefs typed for the question check into the first checkpoint.
+    """
+
+    for belief_number in range(1, MAXIMUM_BELIEFS + 1):
+        streamlit.session_state[f"belief_{belief_number}"] = streamlit.session_state.get(f"prepare_belief_{belief_number}", "")
+
+
+
+def fill_sample_questions():
+    """
+    Copy the sample founder's beliefs and planned questions into the question check.
+    """
+
+    sample_founder = app_support.load_sample_founder()
+    for belief_number in range(1, MAXIMUM_BELIEFS + 1):
+        belief_texts = sample_founder["beliefs"]
+        streamlit.session_state[f"prepare_belief_{belief_number}"] = belief_texts[belief_number - 1] if belief_number <= len(belief_texts) else ""
+    streamlit.session_state["prepare_questions"] = "\n".join(sample_founder["planned_questions"])
+    streamlit.session_state["question_check"] = None
 
 
 
@@ -140,6 +225,28 @@ def record_decision_time(theme_identifier: str):
 
 
 
+def unlock_idea_decision():
+    """
+    Allow the decision on the idea to be changed.
+    """
+
+    streamlit.session_state["chosen_idea_decision"] = None
+    streamlit.session_state["report_outputs"] = None
+
+
+
+def build_client(client_parameters: dict, api_key_override: str):
+    """
+    Build the language-model client, writing replies to disk only for the synthetic sample.
+    """
+
+    return app_support.build_language_model_client(
+        client_parameters = app_support.add_privacy_settings(client_parameters = client_parameters, loaded_source = streamlit.session_state["loaded_source"]),
+        api_key = api_key_override
+    )
+
+
+
 def render_sidebar() -> Tuple[dict, str]:
     """
     Show the model settings, the API key status and the project notes.
@@ -155,7 +262,7 @@ def render_sidebar() -> Tuple[dict, str]:
 
     with streamlit.sidebar:
         streamlit.header("Evidence Ledger")
-        streamlit.caption("Helps founders analyse customer interviews.")
+        streamlit.caption("Helps founders plan customer interviews and analyse them.")
 
         if app_support.is_fake_model_enabled():
             streamlit.warning("Development mode: a fake model answers every step. The output is not real AI analysis.")
@@ -193,7 +300,7 @@ def render_sidebar() -> Tuple[dict, str]:
             if language_model_client.has_api_key():
                 streamlit.success("Model access is ready.")
             else:
-                streamlit.info("No API key is set. Only a recorded sample analysis can be replayed. Add a free Groq key above to analyse anything else.")
+                streamlit.info("No API key is set. The sample can be replayed from a recorded run. Add a free Groq key above to analyse anything else.")
 
         streamlit.divider()
         streamlit.button("Start over", key = "start_over", on_click = start_over)
@@ -206,19 +313,206 @@ def render_sidebar() -> Tuple[dict, str]:
 
 
 
-def render_introduction():
+def render_introduction() -> str:
     """
-    Explain in a few lines what the agent does and what the founder decides.
+    Explain the two parts of the app and let the founder choose one.
+
+    Returns
+    -------
+    str
+        The chosen part.
     """
 
     streamlit.title("Evidence Ledger")
     streamlit.markdown(
-        "This app helps you analyse customer interviews.\n\n"
-        "1. Before the agent reads anything, you write down what you expect to hear.\n"
-        "2. The agent pulls quotes from the interviews, checks each one against the transcripts, groups them into themes "
-        "and looks for quotes that contradict each theme.\n"
-        "3. You decide what happens to each theme. Only the themes you accept go into the report."
+        "Evidence Ledger helps founders plan customer interviews and analyse them.\n\n"
+        "- **Before the interviews**, check the questions you plan to ask. The app flags questions that suggest the answer, "
+        "ask about the future or pitch your idea, and shows which of your beliefs no question tests.\n"
+        "- **After the interviews**, the agent pulls quotes from the transcripts, checks each one word for word, groups them "
+        "into themes and looks for evidence against each theme. You decide on every theme and on what to do next."
     )
+
+    return streamlit.radio(
+        "What do you want to do?",
+        [PREPARE_MODE_LABEL, ANALYSE_MODE_LABEL],
+        index = 1,
+        key = "app_mode",
+        horizontal = True
+    )
+
+
+
+def render_prepare_mode(client_parameters: dict, api_key_override: str):
+    """
+    The question check before the interviews.
+    """
+
+    streamlit.header("Check your interview questions")
+    streamlit.markdown(
+        "Paste the questions you plan to ask, one per line. Add the beliefs you want the interviews to test, "
+        "so the check can tell you which of them no question covers."
+    )
+    streamlit.button("Fill in the sample founder's questions", key = "use_sample_questions", on_click = fill_sample_questions)
+
+    belief_columns = streamlit.columns(MAXIMUM_BELIEFS)
+    for belief_number in range(1, MAXIMUM_BELIEFS + 1):
+        belief_columns[belief_number - 1].text_area(
+            f"Belief {belief_number} (optional)",
+            key = f"prepare_belief_{belief_number}",
+            height = 90,
+            placeholder = "For example: Freelancers' biggest pain is chasing late payments." if belief_number == 1 else ""
+        )
+
+    streamlit.text_area("Your questions, one per line", key = "prepare_questions", height = 240)
+    question_texts = question_review.split_question_text(question_text = streamlit.session_state.get("prepare_questions", ""))
+
+    if streamlit.button("Check my questions", key = "check_questions", type = "primary", disabled = not question_texts):
+        belief_texts = [streamlit.session_state.get(f"prepare_belief_{belief_number}", "") for belief_number in range(1, MAXIMUM_BELIEFS + 1)]
+        beliefs = app_support.build_beliefs(belief_texts = belief_texts, recorded_at = current_timestamp())
+
+        # only the sample founder's own list may be written to the disk cache; a founder's real questions are not
+        sample_founder = app_support.load_sample_founder()
+        is_sample_list = question_texts == sample_founder["planned_questions"] and [belief.text for belief in beliefs] == sample_founder["beliefs"]
+        language_model_client = app_support.build_language_model_client(
+            client_parameters = app_support.add_privacy_settings(client_parameters = client_parameters, loaded_source = "sample" if is_sample_list else "upload"),
+            api_key = api_key_override
+        )
+        question_reviewer = question_review.QuestionReviewer(language_model_client = language_model_client)
+        with streamlit.spinner("Checking your questions"):
+            streamlit.session_state["question_check"] = question_reviewer.review_questions(question_texts = question_texts, beliefs = beliefs)
+            streamlit.session_state["question_check_beliefs"] = beliefs
+
+    question_check = streamlit.session_state["question_check"]
+    if question_check is None:
+        return
+
+    render_question_check(question_check = question_check, beliefs = streamlit.session_state.get("question_check_beliefs", []))
+
+
+
+def render_question_check(question_check: schemas.QuestionReview, beliefs: List[schemas.Belief]):
+    """
+    Show the outcome of the question check: the figures, each question, coverage and a revised list.
+    """
+
+    fix_count = sum(reviewed_question.severity == "fix" for reviewed_question in question_check.questions)
+    consider_count = sum(reviewed_question.severity == "consider" for reviewed_question in question_check.questions)
+
+    metric_columns = streamlit.columns(4)
+    metric_columns[0].metric("Questions", len(question_check.questions))
+    metric_columns[1].metric("To fix", fix_count)
+    metric_columns[2].metric("To consider", consider_count)
+    metric_columns[3].metric("Beliefs tested", f"{len(question_check.tested_belief_identifiers)} of {len(beliefs)}" if beliefs else "none given")
+
+    coverage_parts = []
+    for topic in ["past_behaviour", "current_practice", "spending"]:
+        topic_label = question_review.TOPIC_LABELS[topic]
+        question_count = question_check.topic_counts.get(topic, 0)
+        if question_count:
+            coverage_parts.append(f":green-badge[:material/check: {topic_label}: {question_count}]")
+        else:
+            coverage_parts.append(f":orange-badge[:material/close: {topic_label}: none]")
+    streamlit.markdown("**What the questions ask about.** " + " ".join(coverage_parts))
+    if question_check.missing_topics:
+        streamlit.caption(
+            "Questions about specific past events, what people do today and what they already spend give the most reliable answers. "
+            "Opinions and predictions about the future are easy to give and often wrong."
+        )
+
+    belief_by_identifier = {belief.belief_identifier: belief for belief in beliefs}
+    for suggestion in question_check.untested_belief_suggestions:
+        belief = belief_by_identifier.get(suggestion.belief_identifier)
+        with streamlit.container(border = True):
+            streamlit.markdown(
+                f":orange-badge[No question tests {suggestion.belief_identifier}] "
+                + (f"\"{app_support.escape_markdown(belief.text)}\"" if belief else "")
+            )
+            streamlit.markdown(f"A question that would test it without leading: **{app_support.escape_markdown(suggestion.question)}**")
+
+    streamlit.subheader("Each question")
+    for reviewed_question in question_check.questions:
+        with streamlit.container(border = True):
+            issue_label = QUESTION_ISSUE_LABELS[reviewed_question.issue]
+            streamlit.markdown(
+                f"{SEVERITY_DISPLAY[reviewed_question.severity]}"
+                + (f" {issue_label}" if issue_label else "")
+                + f"  \n**{reviewed_question.question_number}. {app_support.escape_markdown(reviewed_question.question_text)}**"
+            )
+            detail_parts = [f"About: {question_review.TOPIC_LABELS[reviewed_question.topic]}"]
+            if reviewed_question.belief_identifiers:
+                detail_parts.append(f"tests {', '.join(reviewed_question.belief_identifiers)}")
+            if reviewed_question.reason:
+                detail_parts.append(reviewed_question.reason)
+            streamlit.caption(" · ".join(app_support.escape_markdown(part) for part in detail_parts))
+            if reviewed_question.neutral_rewrite:
+                streamlit.markdown(f"Try instead: *{app_support.escape_markdown(reviewed_question.neutral_rewrite)}*")
+
+    revised_questions = [
+        reviewed_question.neutral_rewrite if reviewed_question.severity == "fix" and reviewed_question.neutral_rewrite else reviewed_question.question_text
+        for reviewed_question in question_check.questions
+    ]
+    revised_questions += [suggestion.question for suggestion in question_check.untested_belief_suggestions]
+    # two flawed questions can share a rewrite, which should appear only once
+    revised_questions = list(dict.fromkeys(revised_questions))
+    streamlit.subheader("Your revised list")
+    streamlit.caption("Questions marked Fix are replaced by their suggested version, and a question is added for each untested belief. Edit it to fit your own words.")
+    streamlit.code("\n".join(revised_questions), language = None)
+
+    for note in question_check.notes:
+        streamlit.caption(app_support.escape_markdown(note))
+    trace_summary = app_support.summarise_trace(trace = question_check.trace)
+    if trace_summary["call_count"]:
+        replay_text = " (replayed from a recorded run)" if trace_summary["live_call_count"] == 0 else ""
+        streamlit.caption(
+            f"{trace_summary['call_count']} model call{replay_text}: {trace_summary['prompt_tokens']:,} prompt tokens, "
+            f"{trace_summary['completion_tokens']:,} completion tokens."
+        )
+
+
+
+def compute_step_states() -> List[str]:
+    """
+    Return the state of each analysis step: ``"done"``, ``"current"`` or ``"later"``.
+    """
+
+    analysis_result = streamlit.session_state["analysis_result"]
+    decisions = collect_decisions(analysis_result = analysis_result) if analysis_result is not None else {}
+    is_done = [
+        bool(streamlit.session_state["interviews"]),
+        streamlit.session_state["beliefs"] is not None,
+        analysis_result is not None,
+        analysis_result is not None and len(decisions) == len(analysis_result.themes),
+        streamlit.session_state["comparison"] is not None and not is_comparison_stale(analysis_result = analysis_result),
+        streamlit.session_state["chosen_idea_decision"] is not None,
+        streamlit.session_state["report_outputs"] is not None
+    ]
+
+    step_states = []
+    has_current = False
+    for step_done in is_done:
+        if step_done:
+            step_states.append("done")
+        elif not has_current:
+            step_states.append("current")
+            has_current = True
+        else:
+            step_states.append("later")
+
+    return step_states
+
+
+
+def render_step_tracker():
+    """
+    Show where the founder is in the seven analysis steps.
+    """
+
+    step_items = []
+    for step_number, (step_title, step_state) in enumerate(zip(STEP_TITLES, compute_step_states()), start = 1):
+        state_class = {"done": "is-done", "current": "is-current", "later": ""}[step_state]
+        step_items.append(f"<li class=\"{state_class}\"><span class=\"el-step-number\">{step_number}</span>{html.escape(step_title)}</li>")
+
+    streamlit.markdown("<ul class=\"el-steps\">" + "".join(step_items) + "</ul>", unsafe_allow_html = True)
 
 
 
@@ -239,39 +533,16 @@ def render_interview_step():
     )
 
     if source_label == SAMPLE_SOURCE_LABEL:
-        if streamlit.session_state["loaded_source"] != "sample":
+        if streamlit.session_state["loaded_source"] != "sample" and not is_locked:
             streamlit.session_state["interviews"] = app_support.load_sample_interviews()
             streamlit.session_state["interview_errors"] = []
             streamlit.session_state["loaded_source"] = "sample"
         streamlit.caption("Ten fictional freelancers talk to a founder who wants to build a tool that chases late invoices.")
-
     else:
-        uploaded_files = streamlit.file_uploader(
-            "Transcript files",
-            type = ["txt"],
-            accept_multiple_files = True,
-            key = "uploaded_files",
-            disabled = is_locked
-        )
-        with streamlit.expander("File format"):
-            streamlit.markdown("One interview per UTF-8 text file: a short header, a line with three dashes, then the conversation.")
-            streamlit.code(TRANSCRIPT_FORMAT_EXAMPLE, language = None)
-            streamlit.caption("Names in the header, e-mail addresses, phone numbers and links are removed before any AI step.")
-
-        if not is_locked:
-            if uploaded_files:
-                interviews, errors = app_support.parse_uploaded_transcripts(
-                    uploaded_transcripts = [(uploaded_file.name, uploaded_file.getvalue()) for uploaded_file in uploaded_files]
-                )
-                streamlit.session_state["interviews"] = interviews or None
-                streamlit.session_state["interview_errors"] = errors
-            else:
-                streamlit.session_state["interviews"] = None
-                streamlit.session_state["interview_errors"] = []
-            streamlit.session_state["loaded_source"] = "upload"
+        render_upload_area(is_locked = is_locked)
 
     for error_message in streamlit.session_state["interview_errors"]:
-        streamlit.error(error_message)
+        streamlit.warning(error_message)
 
     interviews = streamlit.session_state["interviews"]
     if not interviews:
@@ -281,7 +552,7 @@ def render_interview_step():
         [
             {
                 "Interview": interview.interview_identifier,
-                "Segment": interview.segment,
+                "Customer group": interview.segment,
                 "Role": interview.role,
                 "Turns": len(interview.turns),
                 "Personal details removed": interview.redaction_count
@@ -299,6 +570,86 @@ def render_interview_step():
 
 
 
+def render_upload_area(is_locked: bool):
+    """
+    Read uploaded transcripts and ask the founder who is who in each one.
+    """
+
+    uploaded_files = streamlit.file_uploader(
+        "Transcript files: Zoom, Teams or Google Meet captions (.vtt, .srt), Otter or plain text exports (.txt), Word documents (.docx)",
+        type = UPLOAD_FILE_TYPES,
+        accept_multiple_files = True,
+        key = "uploaded_files",
+        disabled = is_locked
+    )
+    with streamlit.expander("What the files need"):
+        streamlit.markdown(
+            "One interview per file. Each turn needs the speaker's name, as transcripts from Zoom, Teams, Google Meet and Otter have, "
+            "for example `Lena Hoffmann: I send invoices by hand.` After uploading, you say which speaker is you and which customer group "
+            "each interviewee belongs to. Files in Evidence Ledger's own format, with a header like this, are read without questions:"
+        )
+        streamlit.code(TRANSCRIPT_FORMAT_EXAMPLE, language = None)
+        streamlit.caption(
+            "Speakers' names, the names you list, e-mail addresses, phone numbers and links are removed before any AI step. "
+            "Long interviews are read in parts so that each request fits the free tier's limits."
+        )
+
+    if is_locked:
+        return
+
+    streamlit.session_state["loaded_source"] = "upload"
+    if not uploaded_files:
+        streamlit.session_state["interviews"] = None
+        streamlit.session_state["interview_errors"] = []
+        return
+
+    upload_signature = tuple((uploaded_file.name, uploaded_file.size) for uploaded_file in uploaded_files)
+    if upload_signature != streamlit.session_state["upload_signature"]:
+        drafts, read_errors = app_support.prepare_uploaded_transcripts(
+            uploaded_transcripts = [(uploaded_file.name, uploaded_file.getvalue()) for uploaded_file in uploaded_files]
+        )
+        streamlit.session_state["upload_drafts"] = drafts
+        streamlit.session_state["upload_read_errors"] = read_errors
+        streamlit.session_state["upload_signature"] = upload_signature
+
+    speaker_mappings = {}
+    drafts_to_map = [draft for draft in streamlit.session_state["upload_drafts"] if draft.interview is None]
+    if drafts_to_map:
+        streamlit.markdown("**Who is who in each transcript?**")
+    for draft in drafts_to_map:
+        speaker_names = list(draft.speaker_turn_counts)
+        with streamlit.container(border = True):
+            streamlit.markdown(
+                f"**{app_support.escape_markdown(draft.file_name)}** · {app_support.escape_markdown(draft.detected_format)} · "
+                + ", ".join(f"{app_support.escape_markdown(speaker_name)} ({turn_count} turns)" for speaker_name, turn_count in draft.speaker_turn_counts.items())
+            )
+            mapping_columns = streamlit.columns([1.3, 1, 1])
+            interviewer_names = mapping_columns[0].multiselect(
+                "Who asked the questions?",
+                speaker_names,
+                default = [draft.guessed_interviewer] if draft.guessed_interviewer in speaker_names else [],
+                key = f"map_interviewers::{draft.file_name}",
+                help = "Our guess is the speaker who asks the most questions."
+            )
+            segment = mapping_columns[1].text_input("Customer group", key = f"map_segment::{draft.file_name}", placeholder = "for example Designers")
+            role = mapping_columns[2].text_input("Role (optional)", key = f"map_role::{draft.file_name}")
+            other_names_text = streamlit.text_input(
+                "Other names mentioned in the conversation, to remove (optional, comma-separated)",
+                key = f"map_other_names::{draft.file_name}"
+            )
+        speaker_mappings[draft.file_name] = {
+            "interviewer_names": interviewer_names,
+            "segment": segment,
+            "role": role,
+            "other_names": [name.strip() for name in other_names_text.split(",") if name.strip()]
+        }
+
+    interviews, mapping_errors = app_support.build_uploaded_interviews(drafts = streamlit.session_state["upload_drafts"], speaker_mappings = speaker_mappings)
+    streamlit.session_state["interviews"] = interviews or None
+    streamlit.session_state["interview_errors"] = streamlit.session_state["upload_read_errors"] + mapping_errors
+
+
+
 def render_belief_step():
     """
     Step 2, human checkpoint 1: record beliefs before the agent reads anything.
@@ -308,15 +659,20 @@ def render_belief_step():
     streamlit.markdown(
         "Before the agent reads anything, write down what you expect your customers to say. "
         "Your beliefs are locked once recorded, and the analysis never sees them. "
-        "At the end you will see whether the evidence supports them."
+        "Later you will see whether the evidence supports them."
     )
 
     beliefs = streamlit.session_state["beliefs"]
     is_recorded = beliefs is not None
     is_analysed = streamlit.session_state["analysis_result"] is not None
 
-    if not is_recorded and streamlit.session_state["loaded_source"] == "sample":
-        streamlit.button("Fill in the sample founder's beliefs", key = "use_sample_beliefs", on_click = fill_sample_beliefs)
+    if not is_recorded:
+        button_columns = streamlit.columns(2)
+        if streamlit.session_state["loaded_source"] == "sample":
+            button_columns[0].button("Fill in the sample founder's beliefs", key = "use_sample_beliefs", on_click = fill_sample_beliefs)
+        has_prepared_beliefs = any(streamlit.session_state.get(f"prepare_belief_{belief_number}", "").strip() for belief_number in range(1, MAXIMUM_BELIEFS + 1))
+        if has_prepared_beliefs:
+            button_columns[1].button("Use the beliefs from the question check", key = "use_prepared_beliefs", on_click = copy_prepared_beliefs)
 
     streamlit.text_input("Your venture idea (optional)", key = "venture_idea_input", disabled = is_recorded)
     for belief_number in range(1, MAXIMUM_BELIEFS + 1):
@@ -340,7 +696,7 @@ def render_belief_step():
 
 def render_analysis_step(client_parameters: dict, api_key_override: str):
     """
-    Step 3: run the analysis, then show its figures, notes and AI calls.
+    Step 3: run the analysis, then show what it found, by customer group, in commitments and in the interviews themselves.
     """
 
     streamlit.header("3. Analysis")
@@ -358,28 +714,35 @@ def render_analysis_step(client_parameters: dict, api_key_override: str):
 
     evidence = analysis_result.evidence
     verified_count = sum(evidence_item.is_verified for evidence_item in evidence)
+    segment_analysis = segments.SegmentAnalyser().analyse(analysis_result = analysis_result)
     trace_summary = app_support.summarise_trace(trace = analysis_result.trace)
     # a run whose every reply came from the stored recording took no model time, which "0 s" would hide
     is_replayed = bool(analysis_result.trace) and trace_summary["live_call_count"] == 0
 
     # the run-time column is widest so that "replayed" is not cut off
-    metric_columns = streamlit.columns([1, 1.2, 0.8, 1, 1.3])
+    metric_columns = streamlit.columns([1, 1.2, 0.8, 1.1, 1.3])
     metric_columns[0].metric("Interviews", len(analysis_result.interviews))
     metric_columns[1].metric("Quotes verified", f"{verified_count} of {len(evidence)}")
     metric_columns[2].metric("Themes", len(analysis_result.themes))
-    metric_columns[3].metric("Leading questions", len(analysis_result.leading_questions))
+    metric_columns[3].metric("Commitments", len(segment_analysis.commitment_identifiers))
     metric_columns[4].metric(
         "Run time",
         "replayed" if is_replayed else f"{streamlit.session_state['analysis_seconds']:.0f} s",
         help = "Every model reply came from a stored live run of the sample, so there was nothing to wait for." if is_replayed else None
     )
 
-    if analysis_result.analysis_notes:
-        with streamlit.expander(f"Notes from the run ({len(analysis_result.analysis_notes)})"):
-            for note in analysis_result.analysis_notes:
-                streamlit.markdown(f"- {app_support.escape_markdown(note)}")
-
-    with streamlit.expander("What the AI did: every call, its model and its tokens"):
+    group_tab, interest_tab, interview_tab, check_tab, call_tab = streamlit.tabs(
+        ["By customer group", "Commitments and compliments", "How the interviews went", "Quote checks", "AI calls"]
+    )
+    with group_tab:
+        render_segment_breakdown(segment_analysis = segment_analysis, themes = analysis_result.themes)
+    with interest_tab:
+        render_interest_signals(segment_analysis = segment_analysis, analysis_result = analysis_result)
+    with interview_tab:
+        render_interview_feedback(analysis_result = analysis_result)
+    with check_tab:
+        render_quote_checks(analysis_result = analysis_result)
+    with call_tab:
         if is_replayed:
             call_description = f"{trace_summary['call_count']} calls, all replayed from a stored live run. When it was recorded, they used "
         else:
@@ -397,10 +760,7 @@ def run_analysis(client_parameters: dict, api_key_override: str):
     Run the pipeline with a progress bar and store the result in the session.
     """
 
-    language_model_client = app_support.build_language_model_client(
-        client_parameters = app_support.add_privacy_settings(client_parameters = client_parameters, loaded_source = streamlit.session_state["loaded_source"]),
-        api_key = api_key_override
-    )
+    language_model_client = build_client(client_parameters = client_parameters, api_key_override = api_key_override)
     evidence_pipeline = pipeline.EvidenceLedgerPipeline(language_model_client = language_model_client)
     progress_bar = streamlit.progress(0.0, text = "Starting the analysis")
 
@@ -418,6 +778,217 @@ def run_analysis(client_parameters: dict, api_key_override: str):
     streamlit.session_state["analysis_result"] = analysis_result
     streamlit.session_state["analysis_seconds"] = time.monotonic() - started_at
     streamlit.rerun()
+
+
+
+def pick_heat_colours(share: float) -> Tuple[str, str]:
+    """
+    Return the background and text colour for a cell of the customer-group grid.
+    """
+
+    if share <= 0:
+        return HEAT_STEPS[0][1], HEAT_STEPS[0][2]
+
+    for upper_share, background_colour, text_colour in HEAT_STEPS[1:]:
+        if share <= upper_share:
+            return background_colour, text_colour
+
+    return HEAT_STEPS[-1][1], HEAT_STEPS[-1][2]
+
+
+
+def render_segment_breakdown(segment_analysis: schemas.SegmentAnalysis, themes: List[schemas.Theme]):
+    """
+    Show which customer groups back each theme, a summary of each group and whom to interview next.
+    """
+
+    if not segment_analysis.summaries:
+        streamlit.caption("No customer groups to compare.")
+        return
+
+    summaries = segment_analysis.summaries
+    cells_by_key = {(cell.theme_identifier, cell.segment): cell for cell in segment_analysis.cells}
+    theme_identifiers = list(dict.fromkeys(cell.theme_identifier for cell in segment_analysis.cells))
+    theme_by_identifier = {theme.theme_identifier: theme for theme in themes}
+
+    header_cells = "".join(f"<th>{html.escape(summary.segment)}<br><small>{summary.interview_count} interviewed</small></th>" for summary in summaries)
+    body_rows = []
+    for theme_identifier in theme_identifiers:
+        theme = theme_by_identifier.get(theme_identifier)
+        theme_title = theme.title if theme is not None else ""
+        row_cells = [f"<td class=\"el-theme\"><b>{html.escape(theme_identifier)}</b> {html.escape(theme_title)}</td>"]
+        for summary in summaries:
+            cell = cells_by_key.get((theme_identifier, summary.segment))
+            if cell is None:
+                row_cells.append("<td></td>")
+                continue
+            share = cell.backing_interviewee_count / cell.segment_interviewee_count if cell.segment_interviewee_count else 0.0
+            background_colour, text_colour = pick_heat_colours(share = share)
+            counter_html = f"<small>{cell.counter_interviewee_count} against</small>" if cell.counter_interviewee_count else ""
+            tooltip = (
+                f"{summary.segment}: {cell.backing_interviewee_count} of {cell.segment_interviewee_count} back {theme_identifier}; "
+                f"{cell.counter_interviewee_count} point the other way"
+            )
+            row_cells.append(
+                f"<td style=\"background:{background_colour};color:{text_colour}\" title=\"{html.escape(tooltip)}\">"
+                f"{cell.backing_interviewee_count} of {cell.segment_interviewee_count}{counter_html}</td>"
+            )
+        body_rows.append("<tr>" + "".join(row_cells) + "</tr>")
+
+    streamlit.markdown(
+        "Each cell shows how many interviewees in a group back the theme, out of everyone interviewed in that group. "
+        "The darker the cell, the larger the share."
+    )
+    streamlit.markdown(
+        "<table class=\"el-grid\"><thead><tr><th class=\"el-theme-head\">Theme</th>" + header_cells + "</tr></thead>"
+        "<tbody>" + "".join(body_rows) + "</tbody></table>",
+        unsafe_allow_html = True
+    )
+    legend_items = ["none", "up to a quarter", "up to half", "up to three quarters", "more"]
+    legend_html = "".join(
+        f"<span><span class=\"el-swatch\" style=\"background:{background_colour}\"></span>{legend_label}</span>"
+        for (_, background_colour, _), legend_label in zip(HEAT_STEPS, legend_items)
+    )
+    streamlit.markdown(f"<div class=\"el-grid-legend\">Share of the group: {legend_html}</div>", unsafe_allow_html = True)
+
+    streamlit.dataframe(
+        [
+            {
+                "Group": summary.segment,
+                "Interviews": summary.interview_count,
+                "Pains": summary.pain_quote_count,
+                "Past behaviour": round(summary.behaviour_share, 2),
+                "Commitments": summary.commitment_count,
+                "Compliments": summary.compliment_count,
+                "Not a problem": summary.non_problem_count
+            }
+            for summary in summaries
+        ],
+        hide_index = True,
+        column_config = {
+            "Pains": streamlit.column_config.NumberColumn("Pains", help = "Quotes about a problem the interviewee has."),
+            "Past behaviour": streamlit.column_config.ProgressColumn(
+                "Past behaviour",
+                help = "Share of the group's quotes that describe something that actually happened, rather than an opinion.",
+                min_value = 0.0,
+                max_value = 1.0,
+                format = "percent"
+            ),
+            "Not a problem": streamlit.column_config.NumberColumn("Not a problem", help = "Statements that a problem does not affect the interviewee.")
+        }
+    )
+
+    if segment_analysis.suggestions:
+        streamlit.markdown("**Whom to interview next**")
+        streamlit.markdown("\n".join(f"- {app_support.escape_markdown(suggestion.text)}" for suggestion in segment_analysis.suggestions))
+
+
+
+def render_interest_signals(segment_analysis: schemas.SegmentAnalysis, analysis_result: schemas.AnalysisResult):
+    """
+    Show commitments apart from compliments and promises.
+    """
+
+    evidence_by_identifier = {evidence_item.evidence_identifier: evidence_item for evidence_item in analysis_result.evidence}
+    streamlit.markdown(
+        "A commitment costs the interviewee something: time for a follow-up, an introduction, a document or money. "
+        "A compliment or a promise about the future costs nothing, so it does not show that anyone will buy."
+    )
+
+    streamlit.markdown(f"**Commitments ({len(segment_analysis.commitment_identifiers)})**")
+    if not segment_analysis.commitment_identifiers:
+        streamlit.caption("None yet. Ending each interview with a small request, such as a follow-up call or an introduction, shows who is really interested.")
+    for identifier in segment_analysis.commitment_identifiers:
+        render_quote(evidence_item = evidence_by_identifier[identifier])
+
+    streamlit.markdown(f"**Compliments and promises ({len(segment_analysis.compliment_identifiers)})**")
+    if not segment_analysis.compliment_identifiers:
+        streamlit.caption("None.")
+    for identifier in segment_analysis.compliment_identifiers:
+        render_quote(evidence_item = evidence_by_identifier[identifier])
+
+
+
+def render_interview_feedback(analysis_result: schemas.AnalysisResult):
+    """
+    Show how each interview was conducted, and the questions to ask differently next time.
+    """
+
+    interview_feedback = interview_quality.measure_interviews(
+        interviews = analysis_result.interviews,
+        leading_questions = analysis_result.leading_questions
+    )
+
+    streamlit.markdown("These figures are counted from the transcripts. They are about how the interviews were asked, not about the customers.")
+    streamlit.dataframe(
+        [
+            {
+                "Interview": feedback.interview_identifier,
+                "Group": feedback.segment,
+                "Interviewer talked": round(feedback.interviewer_share, 2),
+                "Questions": feedback.question_count,
+                "Leading": feedback.leading_count,
+                "Future": feedback.hypothetical_count,
+                "Early pitch": feedback.early_pitch_turn_identifier or "no",
+                "Long turns": feedback.long_statement_count
+            }
+            for feedback in interview_feedback
+        ],
+        hide_index = True,
+        column_config = {
+            "Interviewer talked": streamlit.column_config.ProgressColumn(
+                "Interviewer talked",
+                help = "The interviewer's share of all the words in the interview.",
+                min_value = 0.0,
+                max_value = 1.0,
+                format = "percent"
+            ),
+            "Future": streamlit.column_config.NumberColumn("Future", help = "Hypothetical questions about future behaviour or prices."),
+            "Early pitch": streamlit.column_config.TextColumn("Early pitch", help = "The turn where the idea was described in the first half of the interview."),
+            "Long turns": streamlit.column_config.NumberColumn("Long turns", help = "Interviewer turns of more than 60 words.")
+        }
+    )
+
+    for feedback in interview_feedback:
+        if feedback.notes:
+            streamlit.markdown(f"- Interview {feedback.interview_identifier}: " + " ".join(app_support.escape_markdown(note) for note in feedback.notes))
+
+    if analysis_result.leading_questions:
+        with streamlit.expander(f"Questions to ask differently ({len(analysis_result.leading_questions)})"):
+            streamlit.caption("Answers to these count as weaker evidence. The suggested version asks about real past behaviour instead.")
+            for leading_question in analysis_result.leading_questions:
+                streamlit.markdown(
+                    f"- Interview {leading_question.interview_identifier}, {QUESTION_ISSUE_LABELS[leading_question.issue]}: "
+                    f"\"{app_support.escape_markdown(leading_question.question_text)}\"  \n"
+                    f"  Try instead: *{app_support.escape_markdown(leading_question.neutral_rewrite)}*"
+                )
+
+
+
+def render_quote_checks(analysis_result: schemas.AnalysisResult):
+    """
+    Show the run notes and the quotes the agent got wrong.
+    """
+
+    excluded_evidence = [evidence_item for evidence_item in analysis_result.evidence if not evidence_item.is_verified]
+    streamlit.markdown(
+        f"Every quote is looked up in the transcript before it can count. {len(excluded_evidence)} of {len(analysis_result.evidence)} "
+        "proposed quotes failed that check and are left out."
+    )
+    status_explanations = {
+        "interviewer_words": "these were the interviewer's words, not the interviewee's",
+        "not_found": "not found in the transcript",
+        "too_short": "too short to count"
+    }
+    for evidence_item in excluded_evidence:
+        streamlit.markdown(
+            f"- \"{app_support.escape_markdown(evidence_item.quote)}\" ({evidence_item.interviewee_label}): "
+            f"{status_explanations[evidence_item.verification_status]}"
+        )
+
+    if analysis_result.analysis_notes:
+        streamlit.markdown("**Notes from the run**")
+        streamlit.markdown("\n".join(f"- {app_support.escape_markdown(note)}" for note in analysis_result.analysis_notes))
 
 
 
@@ -450,11 +1021,7 @@ def render_theme_card(
     theme_assessment = theme.assessment
 
     streamlit.subheader(f"{theme_identifier}: {app_support.escape_markdown(theme.title)}")
-    streamlit.markdown(
-        f"{STRENGTH_DISPLAY[theme_assessment.strength]} · backed by {theme_assessment.interviewee_count} "
-        f"of {theme_assessment.total_interviewee_count} interviewees"
-    )
-    streamlit.markdown(app_support.escape_markdown(theme.description))
+    streamlit.markdown(f"{STRENGTH_DISPLAY[theme_assessment.strength]} {app_support.escape_markdown(theme.description)}")
     streamlit.markdown(
         "\n".join(f"- {app_support.escape_markdown(reason)}" for reason in theme_assessment.reasons)
         + "".join(f"\n- :orange[Warning: {app_support.escape_markdown(flag)}]" for flag in theme_assessment.flags)
@@ -530,6 +1097,31 @@ def collect_decisions(analysis_result: schemas.AnalysisResult) -> Dict[str, sche
 
 
 
+def build_decision_signature(decisions: Dict[str, schemas.FounderDecision]) -> str:
+    """
+    Describe the theme decisions without their time stamps, to notice when they change.
+    """
+
+    return json.dumps(
+        {theme_identifier: decision.model_dump(exclude = {"decided_at"}) for theme_identifier, decision in sorted(decisions.items())},
+        sort_keys = True
+    )
+
+
+
+def is_comparison_stale(analysis_result: Optional[schemas.AnalysisResult]) -> bool:
+    """
+    Return whether the theme decisions changed after the beliefs were compared with the evidence.
+    """
+
+    if analysis_result is None or streamlit.session_state["comparison"] is None:
+        return False
+
+    current_signature = build_decision_signature(decisions = collect_decisions(analysis_result = analysis_result))
+    return current_signature != streamlit.session_state["comparison_signature"]
+
+
+
 def render_review_step():
     """
     Step 4, human checkpoint 2: the founder decides on every theme.
@@ -544,32 +1136,9 @@ def render_review_step():
         "Read the quotes and the counter-evidence, then accept, merge, reject or ask for more evidence for each one."
     )
 
-    if analysis_result.leading_questions:
-        with streamlit.expander(f"Interview quality: {len(analysis_result.leading_questions)} leading or hypothetical questions"):
-            streamlit.caption("Answers to these questions count as weaker evidence. Ask the neutral version next time.")
-            for leading_question in analysis_result.leading_questions:
-                streamlit.markdown(
-                    f"- Interview {leading_question.interview_identifier}: \"{app_support.escape_markdown(leading_question.question_text)}\"  \n"
-                    f"  {app_support.escape_markdown(leading_question.reason)} Try instead: \"{app_support.escape_markdown(leading_question.neutral_rewrite)}\""
-                )
-
     for theme in analysis_result.themes:
         with streamlit.container(border = True):
             render_theme_card(theme = theme, evidence_by_identifier = evidence_by_identifier, themes = analysis_result.themes)
-
-    excluded_evidence = [evidence_item for evidence_item in analysis_result.evidence if not evidence_item.is_verified]
-    if excluded_evidence:
-        with streamlit.expander(f"Quotes the agent got wrong ({len(excluded_evidence)}, excluded)"):
-            status_explanations = {
-                "interviewer_words": "these were the interviewer's words, not the interviewee's",
-                "not_found": "not found in the transcript",
-                "too_short": "too short to count"
-            }
-            for evidence_item in excluded_evidence:
-                streamlit.markdown(
-                    f"- \"{app_support.escape_markdown(evidence_item.quote)}\" ({evidence_item.interviewee_label}): "
-                    f"{status_explanations[evidence_item.verification_status]}"
-                )
 
     if analysis_result.ungrouped_evidence_identifiers:
         with streamlit.expander(f"Verified quotes that are in no theme ({len(analysis_result.ungrouped_evidence_identifiers)})"):
@@ -578,75 +1147,232 @@ def render_review_step():
 
 
 
-def render_report_step(client_parameters: dict, api_key_override: str):
+def render_comparison_step(client_parameters: dict, api_key_override: str):
     """
-    Step 5: compare the beliefs with the decided themes and build the report.
+    Step 5: compare the recorded beliefs with the evidence, after the theme decisions.
     """
 
     analysis_result = streamlit.session_state["analysis_result"]
     decisions = collect_decisions(analysis_result = analysis_result)
     undecided_count = len(analysis_result.themes) - len(decisions)
 
-    streamlit.header("5. Your report")
+    streamlit.header("5. Your beliefs against the evidence")
+    streamlit.markdown("Rejected and merged themes no longer count. The verdicts follow fixed rules: weak themes alone cannot settle a belief.")
 
     is_allowed = undecided_count == 0
     if undecided_count:
         streamlit.warning(f"{undecided_count} of {len(analysis_result.themes)} themes have no decision yet.")
-        is_allowed = streamlit.checkbox("Build the report anyway; undecided themes are listed as undecided", key = "allow_undecided")
+        is_allowed = streamlit.checkbox("Compare anyway; undecided themes count as they are", key = "allow_undecided")
 
-    if streamlit.button("Build my report", key = "build_report", type = "primary", disabled = not is_allowed):
-        language_model_client = app_support.build_language_model_client(
-            client_parameters = app_support.add_privacy_settings(client_parameters = client_parameters, loaded_source = streamlit.session_state["loaded_source"]),
-            api_key = api_key_override
-        )
-        evidence_pipeline = pipeline.EvidenceLedgerPipeline(language_model_client = language_model_client)
-        generated_at = current_timestamp()
+    comparison = streamlit.session_state["comparison"]
+    is_stale = is_comparison_stale(analysis_result = analysis_result)
+    if comparison is not None and is_stale:
+        streamlit.warning("You changed a theme decision after the comparison. Compare again so the next steps use your latest decisions.")
 
+    button_label = "Compare with my beliefs" if comparison is None else "Compare again"
+    if streamlit.button(button_label, key = "compare_beliefs", type = "primary" if comparison is None or is_stale else "secondary", disabled = not is_allowed):
+        evidence_pipeline = pipeline.EvidenceLedgerPipeline(language_model_client = build_client(client_parameters = client_parameters, api_key_override = api_key_override))
         with streamlit.spinner("Comparing your beliefs with the evidence and preparing questions for the next round"):
-            report_markdown, belief_checks, _ = app_support.build_founder_report(
+            streamlit.session_state["comparison"] = app_support.compare_with_beliefs(
                 evidence_pipeline = evidence_pipeline,
                 analysis_result = analysis_result,
                 decisions = decisions,
-                beliefs = streamlit.session_state["beliefs"],
-                generated_at = generated_at
+                beliefs = streamlit.session_state["beliefs"]
             )
+        streamlit.session_state["comparison_signature"] = build_decision_signature(decisions = decisions)
+        streamlit.session_state["chosen_idea_decision"] = None
+        streamlit.session_state["report_outputs"] = None
+        # the step tracker at the top was drawn before the comparison, so the page is drawn again
+        streamlit.rerun()
 
-        streamlit.session_state["report_markdown"] = report_markdown
-        streamlit.session_state["belief_checks"] = belief_checks
-        streamlit.session_state["report_generated_at"] = generated_at
-
-    report_markdown = streamlit.session_state["report_markdown"]
-    if report_markdown is None:
+    if comparison is None:
         return
 
-    streamlit.caption(f"Built {streamlit.session_state['report_generated_at']}. Change a decision and build again to update it.")
-
-    streamlit.subheader("Your beliefs against the evidence")
-    for belief_check in streamlit.session_state["belief_checks"]:
+    for belief_check in comparison["belief_checks"]:
         with streamlit.container(border = True):
             streamlit.markdown(f"**{belief_check.belief_identifier}: \"{app_support.escape_markdown(belief_check.belief_text)}\"**")
             streamlit.markdown(VERDICT_DISPLAY[belief_check.verdict])
             streamlit.markdown(app_support.escape_markdown(belief_check.explanation))
+            streamlit.caption(
+                f"For: {', '.join(belief_check.supporting_theme_identifiers) or 'none'} ({belief_check.supporting_interviewee_count} interviewees). "
+                f"Against: {', '.join(belief_check.contradicting_theme_identifiers) or 'none'} ({belief_check.contradicting_interviewee_count} interviewees)."
+            )
 
+    for note in comparison["notes"]:
+        streamlit.caption(app_support.escape_markdown(note))
+
+
+
+def render_idea_decision_step():
+    """
+    Step 6, human checkpoint 3: the founder decides what to do next and says why.
+    """
+
+    analysis_result = streamlit.session_state["analysis_result"]
+    comparison = streamlit.session_state["comparison"]
+    decision_options = app_support.build_decision_options(analysis_result = analysis_result, comparison = comparison)
+    chosen_idea_decision = streamlit.session_state["chosen_idea_decision"]
+
+    streamlit.header("6. Decide what to do next (checkpoint 3)")
+    streamlit.markdown(
+        "The agent does not recommend an option. For each one it lists what in the evidence speaks for it and against it. "
+        "Choose one and write down why, so you can check your reasoning later."
+    )
+
+    for decision_option in decision_options:
+        with streamlit.container(border = True):
+            streamlit.markdown(f"**{decision_option.title}**  \n:gray[{decision_option.description}]")
+            evidence_columns = streamlit.columns(2)
+            evidence_columns[0].markdown("**For**\n" + "\n".join(f"- {app_support.escape_markdown(line)}" for line in decision_option.evidence_for))
+            evidence_columns[1].markdown("**Against**\n" + "\n".join(f"- {app_support.escape_markdown(line)}" for line in decision_option.evidence_against))
+
+    if chosen_idea_decision is not None:
+        focus_text = chosen_idea_decision.focus_segment or chosen_idea_decision.focus_theme_title or ""
+        streamlit.success(
+            f"Recorded at {chosen_idea_decision.decided_at}: {chosen_idea_decision.title}"
+            + (f" ({focus_text})" if focus_text else "") + f". Your reason: {chosen_idea_decision.reason}"
+        )
+        streamlit.button("Change my decision", key = "change_idea_decision", on_click = unlock_idea_decision)
+        return
+
+    option_by_title = {decision_option.title: decision_option for decision_option in decision_options}
+    chosen_title = streamlit.radio("Your decision", list(option_by_title), index = None, key = "idea_option")
+    chosen_option = option_by_title.get(chosen_title)
+
+    focus_segment = None
+    focus_theme = None
+    if chosen_option is not None and chosen_option.kind == "narrow_segment":
+        segment_choices = chosen_option.candidate_segments or [summary.segment for summary in comparison["segment_analysis"].summaries]
+        focus_segment = streamlit.selectbox("Which customer group?", segment_choices, key = "idea_focus_segment")
+    if chosen_option is not None and chosen_option.kind == "change_problem":
+        theme_by_identifier = {reviewed_theme.theme.theme_identifier: reviewed_theme.theme for reviewed_theme in comparison["reviewed_themes"] if reviewed_theme.is_active}
+        theme_choices = chosen_option.candidate_theme_identifiers or list(theme_by_identifier)
+        focus_theme_identifier = streamlit.selectbox(
+            "Which problem becomes the focus?",
+            theme_choices,
+            format_func = lambda identifier: f"{identifier}: {theme_by_identifier[identifier].title}" if identifier in theme_by_identifier else identifier,
+            key = "idea_focus_theme"
+        )
+        focus_theme = theme_by_identifier.get(focus_theme_identifier)
+
+    reason = streamlit.text_area("Why? (required, in your own words)", key = "idea_reason", height = 100)
+    has_reason = len(reason.split()) >= MINIMUM_REASON_WORDS
+
+    if streamlit.button("Record my decision", key = "record_idea_decision", type = "primary", disabled = chosen_option is None or not has_reason):
+        streamlit.session_state["chosen_idea_decision"] = idea_decision.build_idea_decision(
+            option = chosen_option,
+            reason = reason,
+            decided_at = current_timestamp(),
+            focus_segment = focus_segment,
+            focus_theme = focus_theme
+        )
+        streamlit.session_state["report_outputs"] = None
+        streamlit.rerun()
+
+
+
+def render_report_step():
+    """
+    Step 7: build the report and the short exports from the analysis and every decision.
+    """
+
+    analysis_result = streamlit.session_state["analysis_result"]
+    comparison = streamlit.session_state["comparison"]
+    chosen_idea_decision = streamlit.session_state["chosen_idea_decision"]
+
+    streamlit.header("7. Your report")
+    if chosen_idea_decision is None:
+        streamlit.info("Record your decision on the idea first, so the report can say what you decided and why.")
+
+    if streamlit.button("Build my report", key = "build_report", type = "primary", disabled = chosen_idea_decision is None):
+        generated_at = current_timestamp()
+        streamlit.session_state["report_outputs"] = app_support.build_founder_report(
+            analysis_result = analysis_result,
+            beliefs = streamlit.session_state["beliefs"],
+            comparison = comparison,
+            generated_at = generated_at,
+            chosen_idea_decision = chosen_idea_decision,
+            decision_options = app_support.build_decision_options(analysis_result = analysis_result, comparison = comparison),
+            venture_idea = streamlit.session_state.get("venture_idea_input", "")
+        )
+        streamlit.session_state["report_generated_at"] = generated_at
+        streamlit.rerun()
+
+    report_outputs = streamlit.session_state["report_outputs"]
+    if report_outputs is None:
+        return
+
+    streamlit.caption(f"Built {streamlit.session_state['report_generated_at']}. Change a decision and build again to update it.")
+
+    streamlit.markdown(
+        "The one-page summary is for a co-founder, a mentor or an investor: only the themes you accepted, with counts and quotes, "
+        "what you expected and what you decided. Open the HTML file in a browser and print it to PDF."
+    )
+    download_files = [
+        ("One-page summary (.html)", report_outputs["summary_html"], "evidence_ledger_summary.html", "text/html", "download_summary_html"),
+        ("Full report (.md)", report_outputs["report_markdown"], "evidence_ledger_report.md", "text/markdown", "download_report"),
+        ("One-page summary (.md)", report_outputs["summary_markdown"], "evidence_ledger_summary.md", "text/markdown", "download_summary_markdown"),
+        ("All quotes (.csv)", report_outputs["quotes_csv"], "evidence_ledger_quotes.csv", "text/csv", "download_quotes"),
+        (
+            "All data (.json)",
+            app_support.build_export_data(
+                analysis_result = analysis_result,
+                decisions = collect_decisions(analysis_result = analysis_result),
+                beliefs = streamlit.session_state["beliefs"],
+                belief_checks = comparison["belief_checks"],
+                chosen_idea_decision = chosen_idea_decision
+            ),
+            "evidence_ledger_data.json",
+            "application/json",
+            "download_data"
+        )
+    ]
     download_columns = streamlit.columns(2)
-    download_columns[0].download_button(
-        "Download the report (Markdown)",
-        data = report_markdown,
-        file_name = "evidence_ledger_report.md",
-        mime = "text/markdown",
-        key = "download_report"
-    )
-    download_columns[1].download_button(
-        "Download all data (JSON)",
-        data = app_support.build_export_data(analysis_result = analysis_result, decisions = decisions, beliefs = streamlit.session_state["beliefs"]),
-        file_name = "evidence_ledger_data.json",
-        mime = "application/json",
-        key = "download_data"
-    )
+    for file_index, (button_label, file_data, file_name, mime_type, button_key) in enumerate(download_files):
+        download_columns[file_index % 2].download_button(
+            button_label,
+            data = file_data,
+            file_name = file_name,
+            mime = mime_type,
+            key = button_key,
+            width = "stretch",
+            type = "primary" if file_index == 0 else "secondary"
+        )
 
-    with streamlit.container(border = True):
-        # dollar signs would otherwise start mathematical notation in Streamlit's Markdown
-        streamlit.markdown(report_markdown.replace("$", "\\$"))
+    summary_tab, report_tab = streamlit.tabs(["One-page summary", "Full report"])
+    with summary_tab:
+        with streamlit.container(border = True):
+            streamlit.markdown(prepare_markdown_for_display(markdown_text = report_outputs["summary_markdown"]))
+    with report_tab:
+        with streamlit.container(border = True):
+            streamlit.markdown(prepare_markdown_for_display(markdown_text = report_outputs["report_markdown"]))
+
+
+
+def prepare_markdown_for_display(markdown_text: str) -> str:
+    """
+    Make a downloaded document fit inside the page: smaller headings and literal dollar signs.
+
+    Parameters
+    ----------
+    markdown_text : str
+        The document as it is downloaded.
+
+    Returns
+    -------
+    str
+        The same document with every heading two levels lower, because the page
+        already has its own title and step headings.
+    """
+
+    display_lines = []
+    for line in markdown_text.split("\n"):
+        if line.startswith("#"):
+            line = "##" + line
+        display_lines.append(line)
+
+    # dollar signs would otherwise start mathematical notation in Streamlit's Markdown
+    return "\n".join(display_lines).replace("$", "\\$")
 
 
 
@@ -656,10 +1382,17 @@ def main():
     """
 
     streamlit.set_page_config(page_title = "Evidence Ledger", page_icon = "\U0001F9FE", layout = "centered")
+    streamlit.markdown(PAGE_STYLES, unsafe_allow_html = True)
     initialise_session_state()
 
     client_parameters, api_key_override = render_sidebar()
-    render_introduction()
+    chosen_mode = render_introduction()
+
+    if chosen_mode == PREPARE_MODE_LABEL:
+        render_prepare_mode(client_parameters = client_parameters, api_key_override = api_key_override)
+        return
+
+    render_step_tracker()
     render_interview_step()
 
     if not streamlit.session_state["interviews"]:
@@ -672,7 +1405,13 @@ def main():
         return
 
     render_review_step()
-    render_report_step(client_parameters = client_parameters, api_key_override = api_key_override)
+    render_comparison_step(client_parameters = client_parameters, api_key_override = api_key_override)
+
+    if streamlit.session_state["comparison"] is None:
+        return
+
+    render_idea_decision_step()
+    render_report_step()
 
 
 

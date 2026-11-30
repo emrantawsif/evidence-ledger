@@ -1,7 +1,7 @@
 Interview: 02
 Interviewee: Tomás Ortega
 Role: Freelance web developer
-Segment: Developer
+Segment: Developers
 Experience: 2 years freelancing
 Location: Valencia, Spain
 Date: 2026-11-18

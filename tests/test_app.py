@@ -12,6 +12,21 @@ from evidence_ledger import app_support
 
 APP_PATH = pathlib.Path(__file__).resolve().parent.parent / "app.py"
 
+ZOOM_CAPTIONS = """WEBVTT
+
+1
+00:00:01.000 --> 00:00:04.000
+Emran Hoque: How do you keep track of unpaid invoices today?
+
+2
+00:00:05.000 --> 00:00:09.000
+Lena Hoffmann: A spreadsheet. I colour the row red when a client is late.
+
+3
+00:00:10.000 --> 00:00:12.000
+Emran Hoque: What happened the last time?
+"""
+
 
 @pytest.fixture()
 def app_test(monkeypatch):
@@ -47,8 +62,8 @@ def test_the_full_flow_produces_a_report_built_from_the_founders_decisions(app_t
     analysis_result = app_test.session_state["analysis_result"]
     assert analysis_result is not None and analysis_result.themes
 
-    # the report stays locked until every theme has a decision
-    assert app_test.button(key = "build_report").disabled
+    # the comparison stays locked until every theme has a decision
+    assert app_test.button(key = "compare_beliefs").disabled
 
     first_theme, second_theme = analysis_result.themes[:2]
     for theme in analysis_result.themes:
@@ -56,38 +71,105 @@ def test_the_full_flow_produces_a_report_built_from_the_founders_decisions(app_t
     app_test.radio(key = f"decision_{second_theme.theme_identifier}").set_value("Reject").run()
     app_test.text_input(key = f"note_{first_theme.theme_identifier}").input("Matches what I heard.").run()
 
+    app_test.button(key = "compare_beliefs").click().run()
+    assert not app_test.exception
+    assert len(app_test.session_state["comparison"]["belief_checks"]) == 3
+
+    # the report stays locked until the founder decides what to do next, with a reason
+    assert app_test.button(key = "build_report").disabled
+    app_test.radio(key = "idea_option").set_value("Focus on one customer group").run()
+    assert app_test.button(key = "record_idea_decision").disabled
+    app_test.text_area(key = "idea_reason").input("Designers describe the problem in the most detail.").run()
+    app_test.button(key = "record_idea_decision").click().run()
+    assert app_test.session_state["chosen_idea_decision"].kind == "narrow_segment"
+
     app_test.button(key = "build_report").click().run()
 
     assert not app_test.exception
-    report_markdown = app_test.session_state["report_markdown"]
-    accepted_section = report_markdown.split("## 2.")[1].split("## 3.")[0]
-    rejected_section = report_markdown.split("## 5.")[1].split("## 6.")[0]
+    report_outputs = app_test.session_state["report_outputs"]
+    report_markdown = report_outputs["report_markdown"]
+    decision_section = report_markdown.split("## 1.")[1].split("## 2.")[0]
+    accepted_section = report_markdown.split("## 3.")[1].split("## 4.")[0]
+    rejected_section = report_markdown.split("## 6.")[1].split("## 7.")[0]
+    assert "Focus on one customer group" in decision_section
+    assert "Designers describe the problem in the most detail." in decision_section
     assert first_theme.title in accepted_section
     assert "Matches what I heard." in accepted_section
     assert second_theme.title in rejected_section
-    assert len(app_test.session_state["belief_checks"]) == 3
+    assert report_outputs["summary_html"].startswith("<!doctype html>")
+    assert report_outputs["quotes_csv"].startswith("evidence_id,")
 
 
 
-def test_uploaded_transcripts_are_parsed_with_readable_errors():
+def test_a_changed_theme_decision_asks_for_a_new_comparison(app_test):
 
-    good_transcript = "Interview: 7\nInterviewee: Ada Example\nSegment: Tester\n---\nInterviewer: Hello?\nAda: I use a spreadsheet for this every week.\n"
-    broken_transcript = "Interview: 8\nSegment: Tester\nno separator here"
+    app_test.run()
+    app_test.button(key = "use_sample_beliefs").click().run()
+    app_test.button(key = "record_beliefs").click().run()
+    app_test.button(key = "run_analysis").click().run()
+    analysis_result = app_test.session_state["analysis_result"]
+    for theme in analysis_result.themes:
+        app_test.radio(key = f"decision_{theme.theme_identifier}").set_value("Accept").run()
+    app_test.button(key = "compare_beliefs").click().run()
 
-    interviews, errors = app_support.parse_uploaded_transcripts(
+    app_test.radio(key = f"decision_{analysis_result.themes[0].theme_identifier}").set_value("Reject").run()
+
+    assert any("Compare again" in warning.value for warning in app_test.warning)
+
+
+
+def test_the_question_check_flags_questions_and_suggests_a_revised_list(app_test):
+
+    app_test.run()
+    app_test.radio(key = "app_mode").set_value("Prepare interviews").run()
+    app_test.button(key = "use_sample_questions").click().run()
+    assert app_test.text_area(key = "prepare_questions").value.startswith("Tell me about the last time")
+
+    app_test.button(key = "check_questions").click().run()
+
+    assert not app_test.exception
+    question_check = app_test.session_state["question_check"]
+    assert len(question_check.questions) == 10
+    assert any(reviewed_question.severity == "fix" for reviewed_question in question_check.questions)
+    assert any("Tell me about the last time a client paid you late." in code_block.value for code_block in app_test.code)
+
+
+
+def test_uploaded_transcripts_of_any_format_become_interviews_once_mapped():
+
+    own_format = "Interview: 7\nInterviewee: Ada Example\nSegment: Testers\n---\nInterviewer: Hello?\nAda: I use a spreadsheet for this every week.\n"
+    broken_word_document = b"not a zip archive"
+    one_speaker = "Lena: I talk alone here.\nLena: Still alone."
+
+    drafts, read_errors = app_support.prepare_uploaded_transcripts(
         uploaded_transcripts = [
-            ("good.txt", good_transcript.encode("utf-8")),
-            ("broken.txt", broken_transcript.encode("utf-8")),
-            ("duplicate.txt", good_transcript.encode("utf-8")),
-            ("binary.txt", b"\xff\xfe\x00\x81")
+            ("own.txt", own_format.encode("utf-8")),
+            ("zoom.vtt", ZOOM_CAPTIONS.encode("utf-8")),
+            ("broken.docx", broken_word_document),
+            ("alone.txt", one_speaker.encode("utf-8")),
+            ("duplicate.txt", own_format.encode("utf-8"))
         ]
     )
 
+    assert [draft.file_name for draft in drafts] == ["own.txt", "zoom.vtt"]
+    assert drafts[1].guessed_interviewer == "Emran Hoque"
+    assert len(read_errors) == 3
+    assert any("broken.docx" in error for error in read_errors)
+    assert any("fewer than two speakers" in error for error in read_errors)
+    assert any("already used" in error for error in read_errors)
+
+    interviews, mapping_errors = app_support.build_uploaded_interviews(drafts = drafts, speaker_mappings = {})
     assert [interview.interview_identifier for interview in interviews] == ["7"]
-    assert len(errors) == 3
-    assert any("broken.txt" in error for error in errors)
-    assert any("already used" in error for error in errors)
-    assert any("not UTF-8" in error for error in errors)
+    assert any("customer group is missing" in error for error in mapping_errors)
+
+    interviews, mapping_errors = app_support.build_uploaded_interviews(
+        drafts = drafts,
+        speaker_mappings = {"zoom.vtt": {"interviewer_names": ["Emran Hoque"], "segment": "Designers", "role": "Brand designer"}}
+    )
+    assert mapping_errors == []
+    assert [interview.interview_identifier for interview in interviews] == ["01", "7"]
+    assert interviews[0].segment == "Designers"
+    assert [turn.speaker_role for turn in interviews[0].turns] == ["interviewer", "interviewee", "interviewer"]
 
 
 

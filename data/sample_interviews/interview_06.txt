@@ -1,7 +1,7 @@
 Interview: 06
 Interviewee: Daan de Vries
 Role: Freelance software developer
-Segment: Developer
+Segment: Developers
 Experience: 11 years freelancing
 Location: Utrecht, Netherlands
 Date: 2026-11-20
@@ -20,3 +20,4 @@ Daan: Completely. In my first years I had no buffer, no contract, and I was afra
 Interviewer: What is the most annoying part of running your business today?
 Daan: Probably quoting. Estimating a project takes me hours, and if I get it wrong I lose money or the client argues about the bill later.
 Interviewer: Thank you, Daan.
+Daan: If you ever build something for quoting, call me. I'd pay for that today.

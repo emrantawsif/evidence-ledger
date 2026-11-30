@@ -15,9 +15,9 @@ from evidence_ledger import schemas
 VERDICT_LABELS = {
     "supported": "Supported by the evidence",
     "contradicted": "Contradicted by the evidence",
-    "mixed": "Mixed: evidence on both sides",
+    "mixed": "Evidence on both sides",
     "unclear": "Unclear: only weak evidence either way",
-    "no_evidence": "No evidence either way"
+    "no_evidence": "Not addressed in the interviews"
 }
 STRENGTH_LABELS = {"strong": "Strong", "moderate": "Moderate", "weak": "Weak"}
 DECISION_LABELS = {
@@ -68,7 +68,11 @@ class ReportBuilder:
             belief_checks: List[schemas.BeliefCheck],
             next_questions: List[schemas.SuggestedQuestion],
             generated_at: str,
-            extra_notes: Optional[List[str]] = None
+            extra_notes: Optional[List[str]] = None,
+            segment_analysis: Optional[schemas.SegmentAnalysis] = None,
+            interview_feedback: Optional[List[schemas.InterviewFeedback]] = None,
+            idea_decision: Optional[schemas.IdeaDecision] = None,
+            decision_options: Optional[List[schemas.DecisionOption]] = None
     ) -> str:
         """
         Build the founder's report as Markdown.
@@ -89,6 +93,15 @@ class ReportBuilder:
             The time the report was generated.
         extra_notes : list of str, optional
             Notes from steps that ran after the analysis.
+        segment_analysis : SegmentAnalysis, optional
+            The evidence broken down by customer group.
+        interview_feedback : list of InterviewFeedback, optional
+            The figures about how each interview was conducted.
+        idea_decision : IdeaDecision, optional
+            The founder's decision on the idea, from the third checkpoint.
+        decision_options : list of DecisionOption, optional
+            The options the founder weighed, so that the report can show the
+            evidence behind the chosen one.
 
         Returns
         -------
@@ -100,36 +113,39 @@ class ReportBuilder:
 
         sections = [
             self.__build_header(analysis_result = analysis_result, generated_at = generated_at),
+            self.__build_decision_section(idea_decision = idea_decision, decision_options = decision_options or []),
             self.__build_belief_section(beliefs = beliefs, belief_checks = belief_checks),
             self.__build_theme_section(
-                heading = "2. Insights you accepted",
+                heading = "3. Insights you accepted",
                 empty_text = "You have not accepted any theme yet.",
                 reviewed_themes = [reviewed_theme for reviewed_theme in reviewed_themes if self.__decision_of(reviewed_theme) == "accept"],
                 evidence_by_identifier = evidence_by_identifier,
                 is_detailed = True
             ),
             self.__build_theme_section(
-                heading = "3. Themes that need more evidence",
+                heading = "4. Themes that need more evidence",
                 empty_text = "No theme is marked as needing more evidence.",
                 reviewed_themes = [reviewed_theme for reviewed_theme in reviewed_themes if self.__decision_of(reviewed_theme) == "needs_more_evidence"],
                 evidence_by_identifier = evidence_by_identifier,
                 is_detailed = True
             ),
             self.__build_theme_section(
-                heading = "4. Themes you have not decided on",
+                heading = "5. Themes you have not decided on",
                 empty_text = "Every theme has a decision.",
                 reviewed_themes = [reviewed_theme for reviewed_theme in reviewed_themes if self.__decision_of(reviewed_theme) is None],
                 evidence_by_identifier = evidence_by_identifier,
                 is_detailed = False
             ),
             self.__build_theme_section(
-                heading = "5. Themes you rejected or merged",
+                heading = "6. Themes you rejected or merged",
                 empty_text = "No theme was rejected or merged.",
                 reviewed_themes = [reviewed_theme for reviewed_theme in reviewed_themes if self.__decision_of(reviewed_theme) in ("reject", "merge")],
                 evidence_by_identifier = evidence_by_identifier,
                 is_detailed = False
             ),
-            self.__build_interview_quality_section(analysis_result = analysis_result),
+            self.__build_segment_section(segment_analysis = segment_analysis, reviewed_themes = reviewed_themes),
+            self.__build_interest_section(segment_analysis = segment_analysis, evidence_by_identifier = evidence_by_identifier),
+            self.__build_interview_quality_section(analysis_result = analysis_result, interview_feedback = interview_feedback or []),
             self.__build_next_questions_section(next_questions = next_questions),
             self.__build_method_section(analysis_result = analysis_result, reviewed_themes = reviewed_themes, extra_notes = extra_notes or [])
         ]
@@ -146,14 +162,44 @@ class ReportBuilder:
             f"# {self.report_parameters['title']}\n\n"
             f"Generated {generated_at} from {len(analysis_result.interviews)} interviews: {segment_text}.\n\n"
             "**How to read this report.** The agent pulled quotes from the interviews, checked each one against the transcripts, "
-            "grouped them into themes and looked for quotes that contradict each theme. The founder made every decision in this report. "
-            "Only accepted themes count as insights."
+            "grouped them into themes and looked for quotes that contradict each theme. The founder made every decision in this report, "
+            "on each theme and on what to do next. Only accepted themes count as insights."
         )
+
+
+    def __build_decision_section(
+            self,
+            idea_decision: Optional[schemas.IdeaDecision],
+            decision_options: List[schemas.DecisionOption]
+    ) -> str:
+
+        lines = ["## 1. What you decided to do next"]
+        if idea_decision is None:
+            lines.append("You have not recorded a decision on the idea yet.")
+            return "\n\n".join(lines)
+
+        focus_text = ""
+        if idea_decision.focus_segment:
+            focus_text = f" Focus: {idea_decision.focus_segment}."
+        elif idea_decision.focus_theme_identifier:
+            focus_text = f" New focus: {idea_decision.focus_theme_identifier}, {idea_decision.focus_theme_title}."
+
+        lines.append(f"**{idea_decision.title}.**{focus_text} Decided {idea_decision.decided_at}.")
+        lines.append(f"Your reason: {idea_decision.reason}")
+
+        chosen_option = next((option for option in decision_options if option.kind == idea_decision.kind), None)
+        if chosen_option is not None:
+            lines.append(
+                "**The evidence you saw for this option**\n\n" + "\n".join(f"- {line}" for line in chosen_option.evidence_for)
+                + "\n\n**The evidence you saw against it**\n\n" + "\n".join(f"- {line}" for line in chosen_option.evidence_against)
+            )
+
+        return "\n\n".join(lines)
 
 
     def __build_belief_section(self, beliefs: List[schemas.Belief], belief_checks: List[schemas.BeliefCheck]) -> str:
 
-        lines = ["## 1. Your beliefs, recorded before the analysis"]
+        lines = ["## 2. Your beliefs, recorded before the analysis"]
         if not beliefs:
             lines.append("No beliefs were recorded before the analysis.")
             return "\n\n".join(lines)
@@ -257,21 +303,127 @@ class ReportBuilder:
         return f"- \"{evidence_item.quote}\" ({', '.join(details)}){reason_text}"
 
 
-    def __build_interview_quality_section(self, analysis_result: schemas.AnalysisResult) -> str:
+    def __build_segment_section(
+            self,
+            segment_analysis: Optional[schemas.SegmentAnalysis],
+            reviewed_themes: List[schemas.ReviewedTheme]
+    ) -> str:
 
-        lines = ["## 6. Interview quality"]
+        lines = ["## 7. Results by customer group"]
+        if segment_analysis is None or not segment_analysis.summaries:
+            lines.append("Not broken down by customer group.")
+            return "\n\n".join(lines)
+
+        summaries = segment_analysis.summaries
+        lines.append(
+            "Each cell counts the interviewees in that group who back the theme, and how many point the other way. "
+            "The number after each group's name is how many people from that group were interviewed."
+        )
+
+        title_by_identifier = {reviewed_theme.theme.theme_identifier: reviewed_theme.theme.title for reviewed_theme in reviewed_themes}
+        cells_by_theme = collections.defaultdict(dict)
+        for cell in segment_analysis.cells:
+            cells_by_theme[cell.theme_identifier][cell.segment] = cell
+
+        header_line = "| Theme | " + " | ".join(f"{summary.segment} ({summary.interview_count})" for summary in summaries) + " |"
+        divider_line = "|---|" + "---|" * len(summaries)
+        table_lines = [header_line, divider_line]
+        for theme_identifier, theme_cells in cells_by_theme.items():
+            cell_texts = []
+            for summary in summaries:
+                cell = theme_cells.get(summary.segment)
+                if cell is None:
+                    cell_texts.append("")
+                    continue
+                cell_text = str(cell.backing_interviewee_count)
+                if cell.counter_interviewee_count:
+                    cell_text += f", {cell.counter_interviewee_count} against"
+                cell_texts.append(cell_text)
+            table_lines.append(f"| {theme_identifier}: {title_by_identifier.get(theme_identifier, '')} | " + " | ".join(cell_texts) + " |")
+        lines.append("\n".join(table_lines))
+
+        summary_lines = [
+            "| Customer group | Interviews | Pain quotes | Past behaviour | Commitments | Compliments | Not a problem for them |",
+            "|---|---|---|---|---|---|---|"
+        ]
+        summary_lines += [
+            f"| {summary.segment} | {summary.interview_count} | {summary.pain_quote_count} | {summary.behaviour_share:.0%} | "
+            f"{summary.commitment_count} | {summary.compliment_count} | {summary.non_problem_count} |"
+            for summary in summaries
+        ]
+        lines.append("\n".join(summary_lines))
+
+        if segment_analysis.suggestions:
+            lines.append("**Whom to interview next**\n\n" + "\n".join(f"- {suggestion.text}" for suggestion in segment_analysis.suggestions))
+
+        return "\n\n".join(lines)
+
+
+    def __build_interest_section(
+            self,
+            segment_analysis: Optional[schemas.SegmentAnalysis],
+            evidence_by_identifier: Dict[str, schemas.EvidenceItem]
+    ) -> str:
+
+        lines = ["## 8. Commitments and compliments"]
+        if segment_analysis is None:
+            lines.append("Not counted.")
+            return "\n\n".join(lines)
+
+        lines.append(
+            "A commitment costs the interviewee something: time for a follow-up, an introduction, a document, or money. "
+            "A compliment or a promise about the future costs nothing, so it is not evidence that anyone will buy."
+        )
+
+        commitment_lines = [
+            self.__format_quote(evidence_item = evidence_by_identifier[identifier])
+            for identifier in segment_analysis.commitment_identifiers
+            if identifier in evidence_by_identifier
+        ]
+        lines.append(f"**Commitments ({len(commitment_lines)})**\n\n" + ("\n".join(commitment_lines) if commitment_lines else "None yet."))
+
+        compliment_lines = [
+            self.__format_quote(evidence_item = evidence_by_identifier[identifier])
+            for identifier in segment_analysis.compliment_identifiers
+            if identifier in evidence_by_identifier
+        ]
+        lines.append(f"**Compliments and promises ({len(compliment_lines)})**\n\n" + ("\n".join(compliment_lines) if compliment_lines else "None."))
+
+        return "\n\n".join(lines)
+
+
+    def __build_interview_quality_section(
+            self,
+            analysis_result: schemas.AnalysisResult,
+            interview_feedback: List[schemas.InterviewFeedback]
+    ) -> str:
+
+        lines = ["## 9. How the interviews were conducted"]
+
+        if interview_feedback:
+            feedback_lines = [
+                "| Interview | Customer group | Interviewer's share of the words | Questions | Leading | Hypothetical | Idea described early | Long statements |",
+                "|---|---|---|---|---|---|---|---|"
+            ]
+            feedback_lines += [
+                f"| {feedback.interview_identifier} | {feedback.segment} | {feedback.interviewer_share:.0%} | {feedback.question_count} | "
+                f"{feedback.leading_count} | {feedback.hypothetical_count} | {feedback.early_pitch_turn_identifier or 'no'} | {feedback.long_statement_count} |"
+                for feedback in interview_feedback
+            ]
+            lines.append("\n".join(feedback_lines))
+
         if not analysis_result.leading_questions:
-            lines.append("No leading or hypothetical questions were found.")
+            lines.append("No leading, hypothetical or pitching questions were found.")
             return "\n\n".join(lines)
 
         affected_count = sum(evidence_item.is_answer_to_leading_question for evidence_item in analysis_result.evidence if evidence_item.is_verified)
         lines.append(
-            f"{len(analysis_result.leading_questions)} questions were leading or hypothetical. "
+            f"{len(analysis_result.leading_questions)} interviewer turns were leading, hypothetical or described the idea. "
             f"{affected_count} verified quotes answer them and count as weaker evidence."
         )
 
         question_lines = [
-            f"- Interview {leading_question.interview_identifier}: \"{leading_question.question_text}\"\n"
+            f"- Interview {leading_question.interview_identifier} ({leading_question.issue}): \"{leading_question.question_text}\"\n"
             f"  {leading_question.reason} Try instead: \"{leading_question.neutral_rewrite}\""
             for leading_question in analysis_result.leading_questions
         ]
@@ -282,7 +434,7 @@ class ReportBuilder:
 
     def __build_next_questions_section(self, next_questions: List[schemas.SuggestedQuestion]) -> str:
 
-        lines = ["## 7. Questions for the next round"]
+        lines = ["## 10. Questions for the next round"]
         if not next_questions:
             lines.append("No open themes or beliefs needed new questions.")
             return "\n\n".join(lines)
@@ -308,7 +460,7 @@ class ReportBuilder:
         verified_count = status_counts["exact"] + status_counts["near_exact"]
 
         lines = [
-            "## 8. Method, limits and decision log",
+            "## 11. Method, limits and decision log",
             (
                 f"**Quotes.** The agent proposed {len(analysis_result.evidence)} quotes. {verified_count} were found in the "
                 f"interviewees' own words ({status_counts['exact']} exactly, {status_counts['near_exact']} with small differences). "

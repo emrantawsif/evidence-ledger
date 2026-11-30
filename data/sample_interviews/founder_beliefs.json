@@ -4,5 +4,17 @@
     "Freelancers' biggest pain is chasing late payments.",
     "Freelancers would pay for automatic payment reminders.",
     "Existing invoicing tools are too complicated for freelancers."
+  ],
+  "planned_questions": [
+    "Tell me about the last time a client paid you late.",
+    "Wouldn't it be great if reminders went out automatically?",
+    "How much would you pay for a tool that chases invoices for you?",
+    "How do you keep track of who owes you money today?",
+    "Do you find chasing payments stressful?",
+    "What did you do the last time an invoice was overdue?",
+    "We're building a tool that sends friendly reminders and gets firmer automatically. Would you use it?",
+    "What tools do you pay for in your business today, and why?",
+    "Is invoicing a big problem for you and how do you solve it?",
+    "What is the hardest part of running your freelance business?"
   ]
 }

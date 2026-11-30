@@ -2,45 +2,50 @@
 
 ## The task
 
-The task is to analyse one round of customer-discovery interviews. The founder needs themes backed by quotes, the evidence against each theme, notes on how well the interviews were run, and a check of what they believed beforehand.
+The task is to analyse one round of customer-discovery interviews. The founder needs themes backed by quotes, the evidence against each theme, the results by customer group, notes on how well the interviews were run, a check of what they believed beforehand, and a decision on what to do next.
 
-We measured it on the sample round: 10 interviews with about 2,600 words of conversation, from which the agent extracted and verified 69 quotes. Real 30-minute interviews are several times longer, so the saving on real interviews should be larger than shown here.
+We measured it on the sample round: 10 interviews with about 2,650 words of conversation, from which the agent extracted and verified 73 quotes. Real 30-minute interviews are several times longer, so the saving on real interviews should be larger than shown here.
 
 ## Before: doing it by hand (estimated)
 
-The manual time is our step-by-step estimate, not a timed study.
+The manual time is our step-by-step estimate, not a timed study. A timed test by a team member is planned, and its results will replace the estimates in this report.
 
 | Step | Assumption | Time |
 |---|---|---|
 | Read and highlight each transcript | 10 short transcripts of about 265 words, about 3 minutes each, including notes | 30 min |
-| Copy the quotes out and tag them (pain, workaround, need, spending, not a problem) | 69 quotes at about 45 seconds each | 52 min |
-| Cluster the quotes into themes and count the people behind each | Affinity mapping of 69 notes | 30 min |
+| Copy the quotes out and tag them (pain, workaround, need, spending, not a problem, commitment, compliment) | 73 quotes at about 45 seconds each | 55 min |
+| Cluster the quotes into themes and count the people and customer groups behind each | Affinity mapping of 73 notes | 30 min |
 | Look for counter-evidence and check one's own questions for bias | Often skipped in practice | 20 min |
 | Write the summary with quotes | One page | 30 min |
-| Total | | about 2 h 40 min (range 2 to 3.5 hours) |
+| Total | | about 2 h 45 min (range 2 to 3.5 hours) |
 
 ## After: with Evidence Ledger
 
 | Step | How it was obtained | Time |
 |---|---|---|
-| Agent run on 10 interviews, free tier, including rate-limit waits | Measured in the stored live run on 30 Nov 2026 | about 6 min of machine time, during which the founder can do other work |
+| Agent run on 10 interviews, free tier, including rate-limit waits | Measured in the first full live run on 30 Nov 2026 | about 7.5 min of machine time, during which the founder can do other work |
 | Record beliefs before the run | Estimate | 2 min |
+| Look through the results by customer group, the commitments and the interview figures | Estimate | 3 min |
 | Review the 8 theme cards and decide on each | Estimate: about 1.5 minutes per theme | 12 min |
-| Read the report and the belief verdicts | Estimate | 5 min |
-| Founder's time in total | | about 19 min |
+| Read the belief verdicts, choose the next step and write down why | Estimate | 5 min |
+| Read the one-page summary | Estimate | 2 min |
+| Founder's time in total | | about 24 min |
 
 ## Time saved
 
-We estimate that the agent saves about 2.4 hours of the founder's time per round of 10 interviews, roughly 88 %. A discovery phase usually has several rounds, and real transcripts are longer than the sample.
+We estimate that the agent saves about 2 hours 20 minutes of the founder's time per round of 10 interviews, roughly 85 %. A discovery phase usually has several rounds, and real transcripts are longer than the sample. The question check before the interviews takes the founder a few minutes and is not counted here.
 
 The run also does checks that a quick manual pass often skips. In the sample run:
 
-- all 69 quotes were found word for word in the transcripts;
-- 7 leading or hypothetical questions were caught, and the 4 quotes that answer them count as weaker evidence;
+- all 73 quotes were found word for word in the transcripts;
+- 10 interviewer turns were flagged as leading, hypothetical or a pitch, and the 9 quotes that answer them count as weaker evidence;
+- in interview 08 the interviewer spoke 44 % of the words and opened with a description of the idea, before the first question;
 - every theme was checked for counter-evidence;
-- the founder's three beliefs were compared with the evidence, and none was simply confirmed. For two of them the evidence points both ways. For the third (existing tools are too complicated), the interviews say nothing either way, so it is a question for the next round;
+- 5 commitments, among them an introduction to two other freelancers and a shared contract, were kept apart from 3 compliments and promises ("it sounds like a nice idea", "I'd pay for that today");
+- the evidence was broken down by customer group, which showed that one photographer and two copywriters are too few to say anything about those groups;
+- the founder's three beliefs were compared with the evidence, and none was confirmed. For the first, the evidence points both ways. The second rests only on weak evidence. The third (existing tools are too complicated) is not addressed in the interviews, so it is a question for the next round;
 - the strongest theme points to a cause the founder had not named: work that starts without a written scope.
 
 ## How to check these figures
 
-The app shows the run time and every model call, with its tokens, under "What the AI did". The manual estimate can be checked by timing a manual analysis of two or three of the sample interviews and scaling up.
+The app shows every model call, with its tokens, under "AI calls". The manual estimate can be checked by timing a manual analysis of two or three of the sample interviews and scaling up; our own one-hour test does exactly that.

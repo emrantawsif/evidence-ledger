@@ -1,7 +1,7 @@
 Interview: 07
 Interviewee: Sofia Russo
 Role: Freelance copywriter
-Segment: Copywriter
+Segment: Copywriters
 Experience: 3 years freelancing
 Location: Milan, Italy
 Date: 2026-11-20
@@ -21,4 +21,5 @@ Interviewer: Don't you think a tool that chased clients for you would take that 
 Sofia: Maybe, if it didn't sound like a robot. My clients are small, they know me personally.
 Interviewer: What would make the biggest difference for you?
 Sofia: Clear payment terms from the beginning, and getting paid faster for the first job with a new client. The first job is always the risky one.
-Interviewer: Thank you, Sofia.
+Interviewer: Thank you, Sofia. Would it be all right if I followed up in two weeks with a few more questions?
+Sofia: Sure. And if it helps, I can introduce you to two copywriters from my co-working space. We talk about late clients all the time.

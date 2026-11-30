@@ -1,7 +1,7 @@
 Interview: 09
 Interviewee: Hannah Gruber
 Role: Freelance motion designer
-Segment: Designer
+Segment: Designers
 Experience: 5 years freelancing
 Location: Vienna, Austria
 Date: 2026-11-21
@@ -20,3 +20,4 @@ Hannah: I started invoicing in milestones: storyboard, animation, final. So at l
 Interviewer: Has that worked?
 Hannah: For the two projects since, yes. One client pushed back on the contract, but they signed.
 Interviewer: Thanks, Hannah.
+Hannah: If it's useful, I can send you my milestone contract. I'd like to know whether it works for other people too.

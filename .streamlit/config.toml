@@ -6,4 +6,22 @@ maxUploadSize = 5
 
 [theme]
 base = "light"
-primaryColor = "#1f5fbf"
+primaryColor = "#1d4e89"
+backgroundColor = "#fbfaf6"
+secondaryBackgroundColor = "#f2efe7"
+textColor = "#1d2330"
+linkColor = "#1d4e89"
+borderColor = "#e2ddd1"
+showWidgetBorder = true
+dataframeHeaderBackgroundColor = "#f2efe7"
+font = "sans-serif"
+headingFont = "serif"
+headingFontWeights = [600, 600, 600, 600, 600, 600]
+baseRadius = "0.5rem"
+greenColor = "#2f7d4f"
+orangeColor = "#b26b12"
+redColor = "#b4443a"
+blueColor = "#1d4e89"
+
+[theme.sidebar]
+backgroundColor = "#f2efe7"

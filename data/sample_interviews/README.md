@@ -7,9 +7,14 @@ The scenario: a founder is exploring "a tool that automatically chases late invo
 We wrote the set so that it tests the agent's checks:
 
 - several interviewer questions are leading or hypothetical (for example "Wouldn't automatic reminders have solved that?");
+- in interview 08 the interviewer opens with a long description of the idea, which the interviewer feedback should catch;
 - some interviewees contradict the founder's beliefs (for example clients who pay on time, or reminders that were switched off);
 - a deeper cause (unclear scope and moving approvals) competes with the founder's own explanation;
+- some interviewees make real commitments (an introduction to other freelancers, sharing a contract, a follow-up call), while others only give compliments or promises ("it sounds like a nice idea", "I'd pay for that today");
+- the customer groups are uneven (four designers, three developers, two copywriters, one photographer), so the breakdown by group has thin groups to point out;
 - fictional contact details (an `example.com` address and an all-zero phone number) exercise the personal-data scrub.
+
+`founder_beliefs.json` also holds the sample founder's planned interview questions, for the question check. They mix good questions with typical mistakes: a leading question, a question about price, a pitch, a yes-or-no question and a double question.
 
 ## File format
 
@@ -29,4 +34,4 @@ Interviewer: <question>
 <Interviewee first name>: <answer>
 ```
 
-`founder_beliefs.json` holds the founder's beliefs used in the demo. In the app, the founder types their own beliefs before the analysis starts.
+In the app, the founder types their own beliefs before the analysis starts. The app also reads transcripts in other formats (caption files, Otter exports, Word documents), as described in the project README.

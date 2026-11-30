@@ -94,7 +94,9 @@ class EvidenceLedgerPipeline:
     def __initialize_variables(self):
 
         self.pipeline_parameters = {
-            "maximum_evidence_items_per_interview": 10,
+            "maximum_evidence_items_per_interview": 12,
+            "maximum_transcript_characters_per_call": 12_000,
+            "minimum_evidence_items_per_part": 3,
             "minimum_theme_count": 3,
             "maximum_theme_count": 8,
             "maximum_ungrouped_share": 0.1,
@@ -176,14 +178,17 @@ class EvidenceLedgerPipeline:
                 "and are excluded from the themes."
             )
 
+        # commitments and compliments are about the founder's idea, not about the customers' problems, so they stay out of the themes
+        problem_evidence = [evidence_item for evidence_item in verified_evidence if evidence_item.kind in schemas.PROBLEM_KINDS]
+
         report_progress("Grouping the verified evidence into themes", (len(interviews) + 1) / step_count)
-        themes, ungrouped_evidence_identifiers = self.__group_evidence(verified_evidence = verified_evidence, analysis_notes = analysis_notes)
+        themes, ungrouped_evidence_identifiers = self.__group_evidence(verified_evidence = problem_evidence, analysis_notes = analysis_notes)
 
         evidence_by_identifier = {evidence_item.evidence_identifier: evidence_item for evidence_item in evidence}
         self.__separate_non_problems(themes = themes, evidence_by_identifier = evidence_by_identifier, analysis_notes = analysis_notes)
 
         report_progress("Looking for counter-evidence", (len(interviews) + 2) / step_count)
-        self.__attach_counter_evidence(themes = themes, verified_evidence = verified_evidence, analysis_notes = analysis_notes)
+        self.__attach_counter_evidence(themes = themes, verified_evidence = problem_evidence, analysis_notes = analysis_notes)
 
         total_interviewee_count = len({interview.interviewee_label for interview in interviews})
         total_segment_count = len({interview.segment for interview in interviews})
@@ -482,21 +487,58 @@ class EvidenceLedgerPipeline:
     ) -> List[schemas.EvidenceItem]:
 
         maximum_items = self.pipeline_parameters["maximum_evidence_items_per_interview"]
+        turn_parts = self.__split_long_interview(interview = interview)
+        total_characters = sum(len(turn.text) for turn in interview.turns) or 1
 
-        try:
-            extraction_reply = self.language_model_client.complete_json(
-                step_name = f"extraction:{interview.interview_identifier}",
-                reply_model = schemas.ExtractionReply,
-                **prompts.build_extraction_prompts(interview = interview, maximum_items = maximum_items)
+        extracted_items = []
+        failed_part_count = 0
+        last_error = None
+        for part_index, part_turns in enumerate(turn_parts):
+            is_split = len(turn_parts) > 1
+            part_characters = sum(len(turn.text) for turn in part_turns)
+
+            # each part of a long interview gets a share of the item limit in proportion to its length
+            part_maximum_items = maximum_items if not is_split else max(
+                self.pipeline_parameters["minimum_evidence_items_per_part"],
+                round(maximum_items * part_characters / total_characters)
             )
-        except language_model.ApiKeyError:
-            raise
-        except language_model.LanguageModelError as error:
-            analysis_notes.append(f"Interview {interview.interview_identifier} was left out because no evidence could be extracted ({error}).")
+
+            try:
+                extraction_reply = self.language_model_client.complete_json(
+                    step_name = f"extraction:{interview.interview_identifier}" + (f":part{part_index + 1}" if is_split else ""),
+                    reply_model = schemas.ExtractionReply,
+                    **prompts.build_extraction_prompts(
+                        interview = interview,
+                        maximum_items = part_maximum_items,
+                        turns = part_turns if is_split else None,
+                        part_description = f"part {part_index + 1} of {len(turn_parts)}" if is_split else ""
+                    )
+                )
+            except language_model.ApiKeyError:
+                raise
+            except language_model.LanguageModelError as error:
+                failed_part_count += 1
+                last_error = error
+                continue
+
+            extracted_items.extend(extraction_reply.items[:part_maximum_items])
+
+        if failed_part_count == len(turn_parts):
+            analysis_notes.append(f"Interview {interview.interview_identifier} was left out because no evidence could be extracted ({last_error}).")
             return []
+        if failed_part_count:
+            analysis_notes.append(
+                f"Interview {interview.interview_identifier} was read in {len(turn_parts)} parts because it is long, "
+                f"and {failed_part_count} part{'s' if failed_part_count != 1 else ''} could not be read ({last_error})."
+            )
+        elif len(turn_parts) > 1:
+            analysis_notes.append(
+                f"Interview {interview.interview_identifier} was read in {len(turn_parts)} parts, "
+                "so that each request fits the free tier's limits."
+            )
 
         evidence_items = []
-        for extracted_evidence in extraction_reply.items[:maximum_items]:
+        for extracted_evidence in extracted_items:
             verification_status, matched_turn_identifier = self.quote_verifier.verify_quote(
                 quote = extracted_evidence.quote,
                 interview = interview,
@@ -518,6 +560,30 @@ class EvidenceLedgerPipeline:
             )
 
         return evidence_items
+
+
+    def __split_long_interview(self, interview: schemas.Interview) -> List[List[schemas.InterviewTurn]]:
+
+        maximum_characters = self.pipeline_parameters["maximum_transcript_characters_per_call"]
+        if sum(len(turn.text) for turn in interview.turns) <= maximum_characters:
+            return [list(interview.turns)]
+
+        # parts end at turn boundaries, so that no quote is cut in two
+        turn_parts = []
+        current_part = []
+        current_characters = 0
+        for turn in interview.turns:
+            if current_part and current_characters + len(turn.text) > maximum_characters:
+                turn_parts.append(current_part)
+                current_part = []
+                current_characters = 0
+            current_part.append(turn)
+            current_characters += len(turn.text)
+
+        if current_part:
+            turn_parts.append(current_part)
+
+        return turn_parts
 
 
     def __find_leading_questions(
@@ -548,14 +614,16 @@ class EvidenceLedgerPipeline:
 
         # the rule-based checks always run as well, so that obvious cases are never missed
         for question_identifier, (interview, turn) in interviewer_turns.items():
-            pattern_reason = interview_quality.find_leading_question_reason(question_text = turn.text)
-            if pattern_reason is not None:
+            pattern_issue = interview_quality.find_question_issue(question_text = turn.text)
+            if pattern_issue is not None:
+                issue, pattern_reason = pattern_issue
                 flags.append(
                     (
                         schemas.LeadingQuestionFlag(
                             question_identifier = question_identifier,
                             reason = pattern_reason,
-                            neutral_rewrite = interview_quality.GENERIC_NEUTRAL_REWRITE
+                            neutral_rewrite = interview_quality.GENERIC_NEUTRAL_REWRITE,
+                            issue = issue
                         ),
                         "pattern"
                     )
@@ -578,7 +646,8 @@ class EvidenceLedgerPipeline:
                     question_text = turn.text,
                     reason = finish_sentence(question_flag.reason),
                     neutral_rewrite = normalise_model_text(question_flag.neutral_rewrite),
-                    detected_by = detected_by
+                    detected_by = detected_by,
+                    issue = question_flag.issue
                 )
             )
 
@@ -636,7 +705,7 @@ class EvidenceLedgerPipeline:
         except language_model.ApiKeyError:
             raise
         except language_model.LanguageModelError:
-            analysis_notes.append("The theme step failed, so the evidence was grouped by kind (pain, workaround, need, spending) instead.")
+            analysis_notes.append("The theme step failed, so the evidence was grouped by kind (pain, workaround, need, spending, not a problem) instead.")
             proposed_themes = self.__group_by_kind(verified_evidence = verified_evidence)
 
         themes, ungrouped_identifiers = self.__validate_grouping(proposed_themes = proposed_themes, verified_evidence = verified_evidence, analysis_notes = analysis_notes)

@@ -1,7 +1,7 @@
 Interview: 03
 Interviewee: Priya Nair
 Role: Freelance copywriter
-Segment: Copywriter
+Segment: Copywriters
 Experience: 9 years freelancing
 Location: London, United Kingdom
 Date: 2026-11-18
@@ -20,3 +20,4 @@ Priya: They're fine for big companies, where the invoice goes to an accounts dep
 Interviewer: If there were a new tool that focused only on payment reminders, how would you see it?
 Priya: I wouldn't pay for another tool just for reminders. My accounting software already does that. What I would love is something that turns my time logs into invoices without me copying numbers around.
 Interviewer: That's clear. Thank you.
+Priya: Good luck with it, it sounds like a nice idea.

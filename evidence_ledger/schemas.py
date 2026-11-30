@@ -8,21 +8,30 @@ the pipeline builds deterministically from those replies, such as verified
 evidence, assessed themes and the founder's decisions.
 """
 
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 import pydantic
 
 
 SpeakerRole = Literal["interviewer", "interviewee"]
-EvidenceKind = Literal["pain", "workaround", "need", "spending", "non_problem"]
+EvidenceKind = Literal["pain", "workaround", "need", "spending", "non_problem", "commitment", "compliment"]
 NON_PROBLEM_ALIASES = {"no_problem", "not_a_problem", "nonproblem", "non_issue", "not_an_issue"}
+COMMITMENT_ALIASES = {"commitments", "commit"}
+COMPLIMENT_ALIASES = {"compliments", "praise", "promise", "future_promise"}
 EvidenceSignal = Literal["behaviour", "opinion"]
 VerificationStatus = Literal["exact", "near_exact", "interviewer_words", "not_found", "too_short"]
 ThemeStrength = Literal["strong", "moderate", "weak"]
 DecisionKind = Literal["accept", "reject", "needs_more_evidence", "merge"]
 BeliefVerdict = Literal["supported", "contradicted", "mixed", "unclear", "no_evidence"]
+InterviewerIssue = Literal["leading", "hypothetical", "pitch"]
+PlannedQuestionIssue = Literal["none", "leading", "hypothetical", "pitch", "double", "closed", "vague"]
+QuestionTopic = Literal["past_behaviour", "current_practice", "spending", "context", "opinion", "future", "other"]
+QuestionSeverity = Literal["fix", "consider", "fine"]
+IdeaDecisionKind = Literal["continue", "narrow_segment", "change_problem", "more_interviews", "stop"]
 
 VERIFIED_STATUSES = ("exact", "near_exact")
+PROBLEM_KINDS = ("pain", "workaround", "need", "spending", "non_problem")
+INTEREST_KINDS = ("commitment", "compliment")
 
 
 
@@ -82,6 +91,10 @@ class ExtractedEvidence(pydantic.BaseModel):
             value = value.strip().lower().replace("behavior", "behaviour").replace("-", "_").replace(" ", "_")
             if value in NON_PROBLEM_ALIASES:
                 value = "non_problem"
+            elif value in COMMITMENT_ALIASES:
+                value = "commitment"
+            elif value in COMPLIMENT_ALIASES:
+                value = "compliment"
         return value
 
 
@@ -132,17 +145,98 @@ class RegroupingReply(pydantic.BaseModel):
 
 
 
+def normalise_choice(value, allowed_values: tuple, default_value: str):
+    """
+    Map a label from a language model onto one of the allowed values, or onto a default.
+
+    Models sometimes vary the case or spelling of a label, or invent a new
+    one. A known label is normalised; an unknown label falls back to the
+    default, so that one odd label does not invalidate a whole reply.
+    """
+
+    if not isinstance(value, str):
+        return default_value
+
+    normalised_value = value.strip().lower().replace("behavior", "behaviour").replace("-", "_").replace(" ", "_")
+    return normalised_value if normalised_value in allowed_values else default_value
+
+
+
 class LeadingQuestionFlag(pydantic.BaseModel):
 
     question_identifier: str
     reason: str
     neutral_rewrite: str
+    issue: InterviewerIssue = "leading"
+
+
+    @pydantic.field_validator("issue", mode = "before")
+    @classmethod
+    def normalise_issue(cls, value):
+        """
+        Accept the issue label regardless of case, and treat unknown labels as leading.
+        """
+
+        return normalise_choice(value = value, allowed_values = ("leading", "hypothetical", "pitch"), default_value = "leading")
 
 
 
 class LeadingQuestionReply(pydantic.BaseModel):
 
     leading_questions: List[LeadingQuestionFlag]
+
+
+
+class PlannedQuestionAssessment(pydantic.BaseModel):
+
+    question_number: int
+    issue: PlannedQuestionIssue
+    topic: QuestionTopic
+    reason: str = ""
+    neutral_rewrite: str = ""
+    belief_identifiers: List[str] = pydantic.Field(default_factory = list)
+
+
+    @pydantic.field_validator("issue", mode = "before")
+    @classmethod
+    def normalise_issue(cls, value):
+        """
+        Accept the issue label regardless of case, and treat unknown labels as vague.
+        """
+
+        return normalise_choice(
+            value = value,
+            allowed_values = ("none", "leading", "hypothetical", "pitch", "double", "closed", "vague"),
+            default_value = "vague"
+        )
+
+
+    @pydantic.field_validator("topic", mode = "before")
+    @classmethod
+    def normalise_topic(cls, value):
+        """
+        Accept the topic label regardless of case, and treat unknown labels as other.
+        """
+
+        return normalise_choice(
+            value = value,
+            allowed_values = ("past_behaviour", "current_practice", "spending", "context", "opinion", "future", "other"),
+            default_value = "other"
+        )
+
+
+
+class BeliefQuestionSuggestion(pydantic.BaseModel):
+
+    belief_identifier: str
+    question: str
+
+
+
+class QuestionReviewReply(pydantic.BaseModel):
+
+    questions: List[PlannedQuestionAssessment]
+    belief_questions: List[BeliefQuestionSuggestion] = pydantic.Field(default_factory = list)
 
 
 
@@ -236,6 +330,27 @@ class LeadingQuestion(pydantic.BaseModel):
     reason: str
     neutral_rewrite: str
     detected_by: Literal["language_model", "pattern"] = "language_model"
+    issue: InterviewerIssue = "leading"
+
+
+
+class InterviewFeedback(pydantic.BaseModel):
+    """
+    Figures about how one interview was conducted, for the interviewer's own learning.
+    """
+
+    interview_identifier: str
+    segment: str
+    interviewer_word_count: int
+    interviewee_word_count: int
+    interviewer_share: float
+    question_count: int
+    leading_count: int
+    hypothetical_count: int
+    pitch_turn_identifiers: List[str]
+    early_pitch_turn_identifier: Optional[str] = None
+    long_statement_count: int
+    notes: List[str]
 
 
 
@@ -366,3 +481,145 @@ class BeliefCheck(pydantic.BaseModel):
     contradicting_interviewee_count: int
     verdict: BeliefVerdict
     explanation: str
+
+
+
+# Records for the uploaded transcripts.
+
+class ConversationDraft(pydantic.BaseModel):
+    """
+    One uploaded transcript before the founder has said who is who.
+
+    A transcript in Evidence Ledger's own format is parsed straight away and
+    carries its ``interview``. Any other transcript carries its speaker turns,
+    and becomes an interview once the founder names the interviewer and the
+    customer group.
+    """
+
+    file_name: str
+    interview: Optional[Interview] = None
+    utterances: List[List[str]] = pydantic.Field(default_factory = list)
+    speaker_turn_counts: Dict[str, int] = pydantic.Field(default_factory = dict)
+    guessed_interviewer: Optional[str] = None
+    detected_format: str = ""
+    character_count: int = 0
+
+
+
+# Records for the question check before the interviews.
+
+class ReviewedQuestion(pydantic.BaseModel):
+    """
+    One planned interview question with the outcome of the check.
+    """
+
+    question_number: int
+    question_text: str
+    issue: PlannedQuestionIssue
+    severity: QuestionSeverity
+    topic: QuestionTopic
+    reason: str
+    neutral_rewrite: str
+    belief_identifiers: List[str] = pydantic.Field(default_factory = list)
+    detected_by: Literal["language_model", "pattern", "both", "none"] = "none"
+
+
+
+class QuestionReview(pydantic.BaseModel):
+    """
+    The check of a founder's planned interview questions.
+    """
+
+    questions: List[ReviewedQuestion]
+    topic_counts: Dict[str, int]
+    missing_topics: List[str]
+    untested_belief_suggestions: List[BeliefQuestionSuggestion]
+    tested_belief_identifiers: List[str]
+    notes: List[str]
+    trace: List[TraceEntry]
+
+
+
+# Records for the results by customer group.
+
+class SegmentSummary(pydantic.BaseModel):
+    """
+    What one customer group said, in figures.
+    """
+
+    segment: str
+    interview_count: int
+    pain_quote_count: int
+    behaviour_share: float
+    commitment_count: int
+    compliment_count: int
+    non_problem_count: int
+
+
+
+class ThemeSegmentCell(pydantic.BaseModel):
+    """
+    How many interviewees of one customer group back, or contradict, one theme.
+    """
+
+    theme_identifier: str
+    segment: str
+    backing_interviewee_count: int
+    counter_interviewee_count: int
+    segment_interviewee_count: int
+
+
+
+class InterviewSuggestion(pydantic.BaseModel):
+    """
+    A suggestion about whom to interview next, with the reason behind it.
+    """
+
+    segment: Optional[str] = None
+    theme_identifier: Optional[str] = None
+    text: str
+
+
+
+class SegmentAnalysis(pydantic.BaseModel):
+    """
+    The evidence broken down by customer group, with suggestions for the next round.
+    """
+
+    summaries: List[SegmentSummary]
+    cells: List[ThemeSegmentCell]
+    suggestions: List[InterviewSuggestion]
+    commitment_identifiers: List[str]
+    compliment_identifiers: List[str]
+
+
+
+# Records for the founder's decision on the idea (human checkpoint 3).
+
+class DecisionOption(pydantic.BaseModel):
+    """
+    One possible next step, with the evidence that speaks for and against it.
+    """
+
+    kind: IdeaDecisionKind
+    title: str
+    description: str
+    evidence_for: List[str]
+    evidence_against: List[str]
+    candidate_segments: List[str] = pydantic.Field(default_factory = list)
+    candidate_theme_identifiers: List[str] = pydantic.Field(default_factory = list)
+
+
+
+class IdeaDecision(pydantic.BaseModel):
+    """
+    The founder's decision on what to do next, and why.
+    """
+
+    kind: IdeaDecisionKind
+    title: str
+    focus_segment: Optional[str] = None
+    focus_theme_identifier: Optional[str] = None
+    focus_theme_title: Optional[str] = None
+    reason: str
+    decided_at: str
