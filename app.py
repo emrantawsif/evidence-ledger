@@ -155,7 +155,7 @@ def render_sidebar() -> Tuple[dict, str]:
 
     with streamlit.sidebar:
         streamlit.header("Evidence Ledger")
-        streamlit.caption("Customer-interview synthesis that keeps the founder in charge.")
+        streamlit.caption("Helps founders analyse customer interviews.")
 
         if app_support.is_fake_model_enabled():
             streamlit.warning("Development mode: a fake model answers every step. The output is not real AI analysis.")
@@ -213,11 +213,11 @@ def render_introduction():
 
     streamlit.title("Evidence Ledger")
     streamlit.markdown(
-        "Turn customer interviews into insights you can trust. **The agent does the reading; you make the calls.**\n\n"
-        "1. You write down what you expect to hear, before the agent reads anything.\n"
-        "2. The agent extracts quotes, checks every one against the transcripts, groups them into themes, "
-        "and argues against each theme.\n"
-        "3. You accept, merge or reject every theme. Only your decisions reach the report."
+        "This app helps you analyse customer interviews.\n\n"
+        "1. Before the agent reads anything, you write down what you expect to hear.\n"
+        "2. The agent pulls quotes from the interviews, checks each one against the transcripts, groups them into themes "
+        "and looks for quotes that contradict each theme.\n"
+        "3. You decide what happens to each theme. Only the themes you accept go into the report."
     )
 
 
@@ -475,7 +475,7 @@ def render_theme_card(
         for counter_link in counter_links:
             render_quote(evidence_item = evidence_by_identifier[counter_link.evidence_identifier], reason = counter_link.reason)
     else:
-        streamlit.caption("No counter-evidence was found. That means unchallenged, not proven.")
+        streamlit.caption("No quotes against this theme were found. That does not prove it.")
 
     chosen_label = streamlit.radio(
         "Your decision",
@@ -540,8 +540,8 @@ def render_review_step():
 
     streamlit.header("4. Decide on every theme (checkpoint 2)")
     streamlit.markdown(
-        "The agent proposes; you decide. Themes are ordered from the best to the worst supported. "
-        "Read the quotes and the counter-evidence, then accept, merge, reject or ask for more evidence."
+        "Themes are ordered from the best to the worst supported. "
+        "Read the quotes and the counter-evidence, then accept, merge, reject or ask for more evidence for each one."
     )
 
     if analysis_result.leading_questions:
@@ -572,7 +572,7 @@ def render_review_step():
                 )
 
     if analysis_result.ungrouped_evidence_identifiers:
-        with streamlit.expander(f"Verified evidence outside every theme ({len(analysis_result.ungrouped_evidence_identifiers)})"):
+        with streamlit.expander(f"Verified quotes that are in no theme ({len(analysis_result.ungrouped_evidence_identifiers)})"):
             for identifier in analysis_result.ungrouped_evidence_identifiers:
                 render_quote(evidence_item = evidence_by_identifier[identifier])
 

@@ -145,8 +145,9 @@ class ReportBuilder:
         return (
             f"# {self.report_parameters['title']}\n\n"
             f"Generated {generated_at} from {len(analysis_result.interviews)} interviews: {segment_text}.\n\n"
-            "**How to read this report.** The agent extracted quotes, checked each one against the transcripts, proposed themes "
-            "and argued against them. Every decision in this report was made by the founder. Only accepted themes count as insights."
+            "**How to read this report.** The agent pulled quotes from the interviews, checked each one against the transcripts, "
+            "grouped them into themes and looked for quotes that contradict each theme. The founder made every decision in this report. "
+            "Only accepted themes count as insights."
         )
 
 

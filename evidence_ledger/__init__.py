@@ -1,5 +1,5 @@
 """
-Evidence Ledger: customer-interview synthesis that keeps the founder in charge.
+Evidence Ledger: an agent that helps founders analyse customer interviews.
 
 The package turns customer-discovery interviews into themes backed by verified
 quotes, challenges each theme with counter-evidence and interview-quality

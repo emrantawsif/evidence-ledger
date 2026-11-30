@@ -21,8 +21,8 @@
 
   <rect x="0" y="0" width="1400" height="1010" fill="#ffffff"/>
 
-  <text x="40" y="52" class="title">Evidence Ledger: architecture</text>
-  <text x="40" y="80" class="subtitle">Language models propose, code checks every proposal, and the founder makes every decision.</text>
+  <text x="40" y="52" class="title">Evidence Ledger architecture</text>
+  <text x="40" y="80" class="subtitle">Which steps use a language model, which are plain code, and where the founder decides.</text>
 
   <!-- left column: checkpoint 1 -->
   <rect x="40" y="120" width="380" height="120" rx="12" class="human"/>
@@ -55,8 +55,8 @@
   <text x="518" y="566" class="box-text">Then checked by code: no unknown or duplicate items</text>
 
   <rect x="500" y="610" width="400" height="66" rx="12" class="llm"/>
-  <text x="518" y="637" class="box-title">Argue against every theme</text>
-  <text x="518" y="660" class="box-text">Finds counter-evidence in other interviews</text>
+  <text x="518" y="637" class="box-title">Search for counter-evidence</text>
+  <text x="518" y="660" class="box-text">Quotes in other interviews that contradict a theme</text>
 
   <rect x="500" y="704" width="400" height="76" rx="12" class="code"/>
   <text x="518" y="731" class="box-title">Rate strength by explicit rules</text>
@@ -83,7 +83,7 @@
   <rect x="980" y="470" width="380" height="206" rx="12" fill="#f8fafc" stroke="#1d4ed8" stroke-width="2"/>
   <text x="998" y="497" class="box-title">Free open-weight models only</text>
   <text x="998" y="521" class="box-text">Qwen 3.8 27B reads each interview;</text>
-  <text x="998" y="541" class="box-text">gpt-oss-120b reasons across all of them,</text>
+  <text x="998" y="541" class="box-text">gpt-oss-120b works across all of them,</text>
   <text x="998" y="561" class="box-text">both on Groq's free tier. A local Ollama</text>
   <text x="998" y="581" class="box-text">works too. The client waits out rate</text>
   <text x="998" y="601" class="box-text">limits, switches models when a free</text>
