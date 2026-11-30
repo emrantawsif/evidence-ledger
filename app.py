@@ -358,12 +358,21 @@ def render_analysis_step(client_parameters: dict, api_key_override: str):
 
     evidence = analysis_result.evidence
     verified_count = sum(evidence_item.is_verified for evidence_item in evidence)
-    metric_columns = streamlit.columns(5)
+    trace_summary = app_support.summarise_trace(trace = analysis_result.trace)
+    # a run whose every reply came from the stored recording took no model time, which "0 s" would hide
+    is_replayed = bool(analysis_result.trace) and trace_summary["live_call_count"] == 0
+
+    # the run-time column is widest so that "replayed" is not cut off
+    metric_columns = streamlit.columns([1, 1.2, 0.8, 1, 1.3])
     metric_columns[0].metric("Interviews", len(analysis_result.interviews))
     metric_columns[1].metric("Quotes verified", f"{verified_count} of {len(evidence)}")
     metric_columns[2].metric("Themes", len(analysis_result.themes))
     metric_columns[3].metric("Leading questions", len(analysis_result.leading_questions))
-    metric_columns[4].metric("Run time", f"{streamlit.session_state['analysis_seconds']:.0f} s")
+    metric_columns[4].metric(
+        "Run time",
+        "replayed" if is_replayed else f"{streamlit.session_state['analysis_seconds']:.0f} s",
+        help = "Every model reply came from a stored live run of the sample, so there was nothing to wait for." if is_replayed else None
+    )
 
     if analysis_result.analysis_notes:
         with streamlit.expander(f"Notes from the run ({len(analysis_result.analysis_notes)})"):
@@ -371,10 +380,13 @@ def render_analysis_step(client_parameters: dict, api_key_override: str):
                 streamlit.markdown(f"- {app_support.escape_markdown(note)}")
 
     with streamlit.expander("What the AI did: every call, its model and its tokens"):
-        trace_summary = app_support.summarise_trace(trace = analysis_result.trace)
+        if is_replayed:
+            call_description = f"{trace_summary['call_count']} calls, all replayed from a stored live run. When it was recorded, they used "
+        else:
+            call_description = f"{trace_summary['call_count']} calls ({trace_summary['live_call_count']} live): "
         streamlit.caption(
-            f"{trace_summary['call_count']} calls ({trace_summary['live_call_count']} live), "
-            f"{trace_summary['prompt_tokens']:,} prompt tokens and {trace_summary['completion_tokens']:,} completion tokens."
+            call_description
+            + f"{trace_summary['prompt_tokens']:,} prompt tokens and {trace_summary['completion_tokens']:,} completion tokens."
         )
         streamlit.dataframe([trace_entry.model_dump() for trace_entry in analysis_result.trace], hide_index = True)
 

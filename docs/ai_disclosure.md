@@ -15,26 +15,26 @@ Only free models are used at runtime. All of them are open-weight, served throug
 
 ### Calls and tokens per run (measured)
 
-These are the tokens per step for the 10 sample interviews, measured on 29 Nov 2026 in live runs with the models named:
+These are the tokens per step for the 10 sample interviews, measured on 30 Nov 2026 in the live run that is stored in the repository:
 
 | Step | Calls | Model | Prompt tokens | Completion tokens |
 |---|---|---|---|---|
-| Extract evidence (per interview) | 10 | Qwen 3.8 27B | about 9,000 | about 5,100 |
-| Review the interviewer's questions | 1 | gpt-oss-120b | 1,510 | 1,567 |
-| Group into themes | 1 | gpt-oss-120b | 4,264 | 8,871 |
-| Search for counter-evidence | 1 | gpt-oss-120b | 4,285 | 2,968 |
-| Map beliefs to themes | 1 | gpt-oss-120b | 1,292 | 1,379 |
-| Suggest next-round questions | 1 | gpt-oss-120b | 374 | 1,495 |
-| **Total** | **15** | | **about 20,700** | **about 21,400** |
+| Extract evidence (per interview) | 10 | Qwen 3.8 27B | 9,138 | 5,562 |
+| Review the interviewer's questions | 1 | gpt-oss-120b | 1,510 | 1,537 |
+| Group into themes | 1 | gpt-oss-120b | 3,979 | 9,270 |
+| Search for counter-evidence | 1 | gpt-oss-120b | 4,539 | 2,198 |
+| Map beliefs to themes | 1 | gpt-oss-120b | 1,349 | 1,779 |
+| Suggest next-round questions | 1 | gpt-oss-120b | 398 | 1,118 |
+| **Total** | **15** | | **20,913** | **21,464** |
 | Repair step, only if more than 10% of quotes are left out of every theme | 0 or 1 | gpt-oss-120b | small | small |
 
-The extraction figures were measured on three of the ten interviews and scaled to ten. Most of gpt-oss-120b's completion tokens are its own reasoning.
+Most of gpt-oss-120b's completion tokens are its own reasoning.
 
-**In short:** about 42,000 tokens and 15 calls per round of 10 interviews. That is about 1,400 tokens per interview, plus about 28,000 tokens for the steps that look across all interviews.
+**In short:** about 42,000 tokens and 15 calls per round of 10 interviews. That is about 1,500 tokens per interview, plus about 28,000 tokens for the steps that look across all interviews.
 
-**Run time and retries.** A full live run takes about 4 to 5 minutes on the free tier. Between 2 and 2.5 minutes of that is waiting for rate limits (measured: 141 to 152 seconds per run). The client recorded no invalid replies in these runs.
+**Run time and retries.** A full live run takes about six minutes on the free tier, and about five of those minutes are spent waiting for per-minute limits (measured: 295 of the 345 seconds of the analysis). The main limit is on Qwen's output: the free tier allows about 1,000 output tokens a minute, and each interview's extraction writes about 550. The belief check and the question suggestions take a few seconds. The client recorded no invalid replies in this run.
 
-**No calls for the sample.** The recorded sample analysis is stored in the repository, so the hosted demo replays it without any model calls. Only the belief check and the question suggestions run live, because they depend on the founder's decisions.
+**No calls for the sample.** The recorded sample run is stored in the repository, so the hosted demo replays it without any model calls. The belief check and the question suggestions depend on the founder's decisions. They are stored for the decisions shown in the demo video, and they run live when the founder decides differently.
 
 ### What is not AI
 

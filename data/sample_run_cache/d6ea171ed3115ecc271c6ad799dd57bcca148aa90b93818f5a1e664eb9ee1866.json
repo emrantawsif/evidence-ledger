@@ -1,8 +1,0 @@
-{
-  "step_name": "extraction:09",
-  "model_name": "openai/gpt-oss-120b",
-  "content": "{\"items\":[{\"kind\":\"pain\",\"signal\":\"behaviour\",\"summary\":\"Invoice delayed seven weeks due to single approver on holiday\",\"quote\":\"the invoice sat for seven weeks because the client's marketing head was on holiday and nobody else could approve it.\",\"turn_identifier\":\"T02\"},{\"kind\":\"workaround\",\"signal\":\"behaviour\",\"summary\":\"Emails contact every two weeks to follow up\",\"quote\":\"I emailed my contact every two weeks.\",\"turn_identifier\":\"T04\"},{\"kind\":\"pain\",\"signal\":\"behaviour\",\"summary\":\"Turned down job due to cash flow risk from delayed payment\",\"quote\":\"I turned down a smaller job because I was worried I'd have to wait again and I didn't have the cash to cover the software subscriptions in the meantime.\",\"turn_identifier\":\"T06\"},{\"kind\":\"pain\",\"signal\":\"behaviour\",\"summary\":\"Final approval repeatedly delayed by new change requests\",\"quote\":\"Final approval is the problem. Every time there's a new person who wants changes, and approval moves again.\",\"turn_identifier\":\"T08\"},{\"kind\":\"workaround\",\"signal\":\"behaviour\",\"summary\":\"Started milestone invoicing to get payments earlier\",\"quote\":\"I started invoicing in milestones: storyboard, animation, final.\",\"turn_identifier\":\"T10\"}]}",
-  "prompt_tokens": 900,
-  "completion_tokens": 1653,
-  "created_at": "2026-11-29T21:36:42+00:00"
-}

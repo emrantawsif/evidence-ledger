@@ -21,7 +21,7 @@
 - **Names in passing.** Names that appear in the conversation but are not listed in the header are not removed.
 - **English only.** The prompts and the leading-question rules are written and tested for English.
 - **Clean test data.** The synthetic interviews are cleaner than real transcripts, which contain cross-talk, filler and transcription errors.
-- **Free-tier limits.** Free tiers have rate limits, so a large set of interviews can take several minutes. The client waits and retries rather than failing.
+- **Free-tier limits.** Free tiers have rate limits, so ten short interviews take about six minutes and a larger set takes longer. The client waits and retries rather than failing. A single very long transcript can exceed the free tier's per-minute limit for one request; a local model has no such limit.
 
 ## Bias
 
@@ -37,6 +37,8 @@
 | The model returns invalid JSON or the wrong structure | The client sends the problem back and retries, then tries a fallback model. |
 | A rate limit or a timeout | The client waits for the time the API asks for, then retries. |
 | A model's free daily quota runs out | The client switches to the next free model at once and notes it in the run log. |
+| A request is too large for the free tier's per-minute limit | The client shrinks the reply allowance to fit the limit the API reports. If too little room would be left, the next free model takes over. |
+| A reply is cut off at the reply allowance | The next free model takes over at once, because a retry would be cut off again. |
 | The grouping leaves many quotes out (seen with a weaker fallback model) | A repair step places the left-out quotes into existing or new themes, checked by code. Anything still left out stays visible. |
 | A step fails completely | Grouping falls back to grouping by kind. The question review falls back to the fixed rules. A failed counter-evidence search is shown as "unchallenged, not confirmed". Every fallback is listed in the run notes. |
 | An invented quote, or the interviewer's words attributed to the interviewee | Excluded from the themes and listed with the reason. |

@@ -29,6 +29,8 @@ CORRECTION_TEMPLATE = (
     "Reply again with a single JSON object only, following the structure described in the instructions, with no other text."
 )
 RETRY_AFTER_PATTERN = re.compile(r"try again in (?:(\d+)m)?(\d+(?:\.\d+)?)(ms|s)", flags = re.IGNORECASE)
+REQUEST_SIZE_PATTERN = re.compile(r"Limit\s+(\d+),\s*Requested\s+(\d+)", flags = re.IGNORECASE)
+DAILY_LIMIT_PATTERN = re.compile(r"per day|\((?:TPD|RPD)\)", flags = re.IGNORECASE)
 THINKING_PATTERN = re.compile(r"<think>.*?</think>", flags = re.DOTALL | re.IGNORECASE)
 CODE_FENCE_PATTERN = re.compile(r"```(?:json)?\s*(.*?)```", flags = re.DOTALL | re.IGNORECASE)
 
@@ -96,7 +98,8 @@ class LanguageModelClient:
             "temperature": 0.0,
             "seed": 69_420,
             "maximum_output_tokens": 16_000,
-            "minimum_output_tokens": 8_000,
+            "minimum_output_tokens": 4_000,
+            "output_token_margin": 200,
             "step_models": {
                 "extraction": ["qwen/qwen3.8-27b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
             },
@@ -105,6 +108,7 @@ class LanguageModelClient:
             "minimum_seconds_between_calls": 2.0,
             "initial_backoff_seconds": 2.0,
             "maximum_backoff_seconds": 60.0,
+            "maximum_worthwhile_wait_seconds": 300.0,
             "request_timeout_seconds": 90.0,
             "is_json_mode_enabled": True,
             "is_cache_enabled": True,
@@ -117,7 +121,6 @@ class LanguageModelClient:
         self.openai_client = None
         self.last_request_time = None
         self.models_without_structured_options = set()
-        self.reduced_output_tokens = {}
         self.exhausted_models = {}
 
 
@@ -275,6 +278,7 @@ class LanguageModelClient:
         invalid_reply_count = 0
         rate_limit_wait_seconds = 0.0
         backoff_seconds = self.client_parameters["initial_backoff_seconds"]
+        output_tokens = self.client_parameters["maximum_output_tokens"]
         prompt_tokens = 0
         completion_tokens = 0
         last_problem = "no reply was received"
@@ -284,7 +288,7 @@ class LanguageModelClient:
             self.__respect_call_spacing()
 
             try:
-                response = self.__send_request(model_name = model_name, messages = conversation)
+                response = self.__send_request(model_name = model_name, messages = conversation, output_tokens = output_tokens)
 
             except openai.AuthenticationError as error:
                 raise ApiKeyError(f"The API key was rejected ({error}). Check the key in the .env file or the app's secrets.")
@@ -293,10 +297,11 @@ class LanguageModelClient:
                 retry_after_seconds = self.__read_retry_after_seconds(error = error)
 
                 # a used-up quota (for example tokens per day) is not worth waiting for: the next free model takes over
-                if isinstance(error, openai.RateLimitError) and retry_after_seconds is not None and retry_after_seconds > self.client_parameters["maximum_backoff_seconds"]:
-                    self.exhausted_models[model_name] = time.monotonic() + retry_after_seconds
+                if isinstance(error, openai.RateLimitError) and self.__is_quota_used_up(error = error, retry_after_seconds = retry_after_seconds):
+                    frees_up_seconds = retry_after_seconds if retry_after_seconds is not None else self.client_parameters["maximum_worthwhile_wait_seconds"]
+                    self.exhausted_models[model_name] = time.monotonic() + frees_up_seconds
                     raise self.__build_error(
-                        message = f"the free quota for this model is used up and frees up in about {retry_after_seconds / 60:.0f} minutes",
+                        message = f"the free quota for this model is used up and frees up in about {max(frees_up_seconds / 60, 1):.0f} minutes",
                         prompt_tokens = prompt_tokens,
                         completion_tokens = completion_tokens
                     )
@@ -316,10 +321,10 @@ class LanguageModelClient:
                 raise self.__build_error(message = f"the request was rejected ({error})", prompt_tokens = prompt_tokens, completion_tokens = completion_tokens)
 
             except openai.APIStatusError as error:
-                # a request that is too large for the free tier is retried with a smaller output allowance
-                current_output_tokens = self.reduced_output_tokens.get(model_name, self.client_parameters["maximum_output_tokens"])
-                if error.status_code == 413 and current_output_tokens > self.client_parameters["minimum_output_tokens"]:
-                    self.reduced_output_tokens[model_name] = max(self.client_parameters["minimum_output_tokens"], current_output_tokens // 2)
+                # a request that is too large for the free tier's per-minute limit is retried with an output allowance that fits
+                fitted_output_tokens = self.__fit_output_tokens(error = error, output_tokens = output_tokens) if error.status_code == 413 else None
+                if fitted_output_tokens is not None:
+                    output_tokens = fitted_output_tokens
                     continue
                 raise self.__build_error(
                     message = f"the API returned status {error.status_code} ({str(error)[:200]})",
@@ -328,7 +333,7 @@ class LanguageModelClient:
                 )
 
             reply_attempt_count += 1
-            content, call_prompt_tokens, call_completion_tokens = self.__read_response(response = response)
+            content, call_prompt_tokens, call_completion_tokens, finish_reason = self.__read_response(response = response)
             prompt_tokens += call_prompt_tokens
             completion_tokens += call_completion_tokens
 
@@ -337,6 +342,15 @@ class LanguageModelClient:
             except ValueError as error:
                 invalid_reply_count += 1
                 last_problem = str(error)
+
+                # a reply cut off at the output allowance would be cut off again, so the next model takes over
+                if finish_reason == "length":
+                    raise self.__build_error(
+                        message = f"the reply was cut off at the output allowance of {output_tokens} tokens",
+                        prompt_tokens = prompt_tokens,
+                        completion_tokens = completion_tokens
+                    )
+
                 conversation = conversation + [
                     {"role": "assistant", "content": content},
                     {"role": "user", "content": CORRECTION_TEMPLATE.format(problem = last_problem)}
@@ -409,13 +423,13 @@ class LanguageModelClient:
             raise ValueError("The reply did not match the required structure (" + "; ".join(problem_descriptions) + ").")
 
 
-    def __send_request(self, model_name: str, messages: List[dict]):
+    def __send_request(self, model_name: str, messages: List[dict], output_tokens: int):
 
         request = {
             "model": model_name,
             "messages": messages,
             "temperature": self.client_parameters["temperature"],
-            "max_tokens": self.reduced_output_tokens.get(model_name, self.client_parameters["maximum_output_tokens"])
+            "max_tokens": output_tokens
         }
 
         is_simplified = model_name in self.models_without_structured_options
@@ -461,16 +475,52 @@ class LanguageModelClient:
         return os.environ.get(self.client_parameters["api_key_environment_variable"], "").strip()
 
 
-    def __read_response(self, response) -> Tuple[str, int, int]:
+    def __read_response(self, response) -> Tuple[str, int, int, Optional[str]]:
 
         choices = getattr(response, "choices", None) or []
         content = choices[0].message.content if choices else ""
+        finish_reason = getattr(choices[0], "finish_reason", None) if choices else None
 
         usage = getattr(response, "usage", None)
         prompt_tokens = getattr(usage, "prompt_tokens", 0) or 0
         completion_tokens = getattr(usage, "completion_tokens", 0) or 0
 
-        return content or "", int(prompt_tokens), int(completion_tokens)
+        return content or "", int(prompt_tokens), int(completion_tokens), finish_reason
+
+
+    def __fit_output_tokens(self, error: Exception, output_tokens: int) -> Optional[int]:
+        """
+        Return a smaller output allowance after a "request too large" reply, or None if none is worth trying.
+
+        Groq's free tier reports the per-minute limit and the size of the
+        rejected request, which is the prompt plus the output allowance. The
+        new allowance then fills the limit, less a margin. Without those
+        figures, the allowance is halved.
+        """
+
+        size_match = REQUEST_SIZE_PATTERN.search(str(error))
+        if size_match:
+            token_limit = int(size_match.group(1))
+            requested_tokens = int(size_match.group(2))
+            estimated_prompt_tokens = max(requested_tokens - output_tokens, 0)
+            fitted_output_tokens = token_limit - estimated_prompt_tokens - self.client_parameters["output_token_margin"]
+        else:
+            fitted_output_tokens = output_tokens // 2
+
+        # below the minimum, a reasoning model would be cut off before it answers
+        if fitted_output_tokens < self.client_parameters["minimum_output_tokens"] or fitted_output_tokens >= output_tokens:
+            return None
+
+        return fitted_output_tokens
+
+
+    def __is_quota_used_up(self, error: Exception, retry_after_seconds: Optional[float]) -> bool:
+
+        # a daily limit frees up only after hours; a per-minute limit is worth waiting for unless the wait is very long
+        if DAILY_LIMIT_PATTERN.search(str(error)):
+            return True
+
+        return retry_after_seconds is not None and retry_after_seconds > self.client_parameters["maximum_worthwhile_wait_seconds"]
 
 
     def __respect_call_spacing(self):

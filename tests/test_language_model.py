@@ -35,8 +35,11 @@ class RecordingCompletion:
         if isinstance(outcome, Exception):
             raise outcome
 
+        # an outcome given as (content, finish_reason) also sets why the reply ended
+        content, finish_reason = outcome if isinstance(outcome, tuple) else (outcome, "stop")
+
         return types.SimpleNamespace(
-            choices = [types.SimpleNamespace(message = types.SimpleNamespace(content = outcome))],
+            choices = [types.SimpleNamespace(message = types.SimpleNamespace(content = content), finish_reason = finish_reason)],
             usage = types.SimpleNamespace(prompt_tokens = 100, completion_tokens = 20)
         )
 
@@ -299,6 +302,70 @@ def test_request_too_large_is_retried_with_a_smaller_output_allowance(tmp_path):
     ask(client = client)
 
     assert [request["max_tokens"] for request in completion.requests] == [16_000, 8_000]
+
+
+
+def test_request_too_large_is_retried_with_an_allowance_that_fits_the_reported_limit(tmp_path):
+
+    too_large_error = build_status_error(
+        error_class = openai.APIStatusError,
+        status_code = 413,
+        message = "Request too large for model `primary-model` on tokens per minute (TPM): Limit 8000, Requested 17349, please reduce your message size and try again."
+    )
+    completion = RecordingCompletion(outcomes = [too_large_error, VALID_REPLY])
+    client = build_client(tmp_path = tmp_path, completion_function = completion, client_parameters = {"maximum_output_tokens": 16_000})
+
+    ask(client = client)
+
+    # the prompt took 17,349 - 16,000 = 1,349 tokens, so 8,000 - 1,349 - 200 are left for the reply
+    assert [request["max_tokens"] for request in completion.requests] == [16_000, 6_451]
+
+
+
+def test_request_too_large_moves_to_the_fallback_model_when_too_little_allowance_would_be_left(tmp_path):
+
+    too_large_error = build_status_error(
+        error_class = openai.APIStatusError,
+        status_code = 413,
+        message = "Request too large for model `primary-model` on tokens per minute (TPM): Limit 8000, Requested 21000, please reduce your message size and try again."
+    )
+    completion = RecordingCompletion(outcomes = [too_large_error, VALID_REPLY])
+    client = build_client(tmp_path = tmp_path, completion_function = completion, client_parameters = {"maximum_output_tokens": 16_000})
+
+    ask(client = client)
+
+    assert [request["model"] for request in completion.requests] == ["primary-model", "fallback-model"]
+    assert completion.requests[1]["max_tokens"] == 16_000
+
+
+
+def test_a_reply_cut_off_at_the_output_allowance_moves_to_the_fallback_model(tmp_path):
+
+    completion = RecordingCompletion(outcomes = [("", "length"), VALID_REPLY])
+    client = build_client(tmp_path = tmp_path, completion_function = completion)
+
+    ask(client = client)
+
+    assert [request["model"] for request in completion.requests] == ["primary-model", "fallback-model"]
+    assert "cut off" in client.trace[0].failure_reason
+
+
+
+def test_a_long_per_minute_wait_is_waited_out_instead_of_switching_models(tmp_path):
+
+    per_minute_error = build_status_error(
+        error_class = openai.RateLimitError,
+        status_code = 429,
+        message = "Rate limit reached for model `primary-model` on tokens per minute (TPM): Limit 8000, Used 9000, Requested 2000. Please try again in 1m30s."
+    )
+    completion = RecordingCompletion(outcomes = [per_minute_error, VALID_REPLY])
+    sleep_calls = []
+    client = build_client(tmp_path = tmp_path, completion_function = completion, sleep_calls = sleep_calls)
+
+    ask(client = client)
+
+    assert [request["model"] for request in completion.requests] == ["primary-model", "primary-model"]
+    assert sleep_calls == [60.0]
 
 
 
