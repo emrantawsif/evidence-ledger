@@ -63,4 +63,4 @@ The sample interviews in `data/sample_interviews` are synthetic, and every perso
 
 ## AI-assisted development
 
-We built this project with the help of Claude Code (Anthropic). It wrote nearly all of the code, the tests, the synthetic interviews and the documentation, following the team's decisions. The challenge allows AI-assisted building when it is declared; see the [AI Disclosure Statement](docs/ai_disclosure.md).
+We built this project with the help of Claude Code.The challenge allows AI-assisted building when it is declared; see the [AI Disclosure Statement](docs/ai_disclosure.md).
