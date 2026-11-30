@@ -134,6 +134,12 @@ h2[id^="step-"], h3[id^="card-"] { scroll-margin-top: 7.5rem; }
 .el-pill-merge { background: #e1ebf6; color: #1d4e89; }
 .el-pill-open { color: #8b919c; border: 1px dashed #c9c4b8; }
 iframe[data-testid="stIFrame"] { border: 1px solid #e2ddd1; border-radius: 6px; }
+.el-table-scroll { overflow-x: auto; }
+@media (max-width: 640px) {
+  [data-testid="stElementContainer"]:has(.el-steps) { position: static; }
+  h2[id^="step-"], h3[id^="card-"] { scroll-margin-top: 4rem; }
+  .el-overview th { white-space: normal; }
+}
 .el-lead { font-size: 1.15rem; color: #3b4252; margin: -0.4rem 0 0.6rem; }
 .el-mode-note { color: #3b4252; margin: 0.2rem 0 0.4rem; }
 </style>
@@ -936,8 +942,8 @@ def render_segment_breakdown(segment_analysis: schemas.SegmentAnalysis, themes: 
         "The darker the cell, the larger the share."
     )
     streamlit.markdown(
-        "<table class=\"el-grid\"><thead><tr><th class=\"el-theme-head\">Theme</th>" + header_cells + "</tr></thead>"
-        "<tbody>" + "".join(body_rows) + "</tbody></table>",
+        "<div class=\"el-table-scroll\"><table class=\"el-grid\"><thead><tr><th class=\"el-theme-head\">Theme</th>" + header_cells + "</tr></thead>"
+        "<tbody>" + "".join(body_rows) + "</tbody></table></div>",
         unsafe_allow_html = True
     )
     legend_items = ["none", "up to a quarter", "up to half", "up to three quarters", "more"]
@@ -1352,11 +1358,12 @@ def build_theme_overview_html(themes: List[schemas.Theme], decisions: Dict[str, 
             "</tr>"
         )
 
+    # on a narrow screen the table scrolls sideways inside its box instead of being cut off
     return (
-        "<table class=\"el-overview\"><thead><tr><th>Theme</th><th>Evidence</th>"
+        "<div class=\"el-table-scroll\"><table class=\"el-overview\"><thead><tr><th>Theme</th><th>Evidence</th>"
         "<th class=\"el-number\" title=\"Interviewees whose quotes back the theme\">Backed by</th>"
         "<th class=\"el-number\" title=\"Interviewees whose quotes point the other way\">Against</th>"
-        "<th>Your decision</th></tr></thead><tbody>" + "".join(table_rows) + "</tbody></table>"
+        "<th>Your decision</th></tr></thead><tbody>" + "".join(table_rows) + "</tbody></table></div>"
     )
 
 

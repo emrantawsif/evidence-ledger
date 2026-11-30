@@ -74,7 +74,7 @@ def test_the_full_flow_produces_a_report_built_from_the_founders_decisions(app_t
     # the overview counts the decisions and shows each one next to its theme, and each card shows its decision
     theme_count = len(analysis_result.themes)
     assert any(progress_bar.proto.text == f"Decided {theme_count} of {theme_count} themes" for progress_bar in app_test.get("progress"))
-    overview_html = next(markdown_element.value for markdown_element in app_test.markdown if markdown_element.value.startswith("<table class=\"el-overview\">"))
+    overview_html = next(markdown_element.value for markdown_element in app_test.markdown if "<table class=\"el-overview\">" in markdown_element.value)
     overview_rows = overview_html.split("<tr>")[2:]
     assert "el-pill-accept" in overview_rows[0] and "el-pill-reject" in overview_rows[1]
     assert overview_html.count("el-pill-accept") == theme_count - 1
