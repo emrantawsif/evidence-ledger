@@ -15,25 +15,25 @@ We split the work this way because Groq's free tier gives each model 200,000 tok
 
 ### Calls and tokens per run (measured)
 
-These are the tokens per step for the 10 sample interviews, measured on 30 Nov 2026 in the live calls whose replies are stored in the repository. The analysis was recorded first. The question check, the review of the interviewer's turns and the two steps after the theme decisions were recorded again a few minutes later, after two prompt fixes. The fixes stop the review from calling a plain follow-up question a pitch, and the question check from suggesting rewrites that ask two things at once.
+These are the tokens per step for the 10 sample interviews, measured on 30 Nov 2026 in the live calls whose replies are stored in the repository. The question check and the review of the interviewer's turns come from one live run. The other steps were recorded later the same day, after we fixed the extraction instructions so that guesses about paying count as compliments (see the [Evaluation](evaluation.md)).
 
 | Step | Calls | Model | Prompt tokens | Completion tokens |
 |---|---|---|---|---|
 | Check the planned questions (before the interviews) | 1 | gpt-oss-120b | 815 | 2,021 |
-| Extract evidence (per interview) | 10 | Qwen 3.8 27B | 12,468 | 6,429 |
+| Extract evidence (per interview) | 10 | Qwen 3.8 27B | 11,299 | 5,702 |
 | Review the interviewer's turns | 1 | gpt-oss-120b | 1,698 | 3,262 |
-| Group into themes | 1 | gpt-oss-120b | 3,853 | 10,666 |
-| Search for counter-evidence | 1 | gpt-oss-120b | 4,333 | 5,221 |
-| Map beliefs to themes | 1 | gpt-oss-120b | 1,247 | 1,111 |
-| Suggest next-round questions | 1 | gpt-oss-120b | 386 | 1,128 |
-| Total | 16 | | 24,800 | 29,838 |
+| Group into themes | 1 | gpt-oss-120b | 3,643 | 5,929 |
+| Search for counter-evidence | 1 | gpt-oss-120b | 4,136 | 3,581 |
+| Map beliefs to themes | 1 | gpt-oss-120b | 1,305 | 1,138 |
+| Suggest next-round questions | 1 | gpt-oss-120b | 383 | 1,189 |
+| Total | 16 | | 23,279 | 22,822 |
 | Repair step, only if more than 10% of quotes are left out of every theme | 0 or 1 | gpt-oss-120b | small | small |
 
 Most of gpt-oss-120b's completion tokens are its own reasoning.
 
-In total, a round of 10 interviews takes about 52,000 tokens and 15 calls, plus about 3,000 tokens for the question check. That is about 1,900 tokens per interview on Qwen and about 33,000 tokens on gpt-oss-120b for the steps that work across all interviews. On the free tier's daily quota, that leaves room for about five full runs a day.
+In total, a round of 10 interviews takes about 43,000 tokens and 15 calls, plus about 2,800 tokens for the question check. That is about 1,700 tokens per interview on Qwen and about 26,000 tokens on gpt-oss-120b for the steps that work across all interviews. On the free tier's daily quota, that leaves room for about six full runs a day.
 
-The first full live run, with every call live, took 7 minutes 44 seconds: 6 minutes 15 seconds for the analysis, 1 minute 24 seconds for the comparison with the beliefs and 5 seconds for the question check. About 6 of those minutes were spent waiting for per-minute limits. The main limit is on Qwen's output: the free tier allows about 1,000 output tokens a minute, and each interview's extraction writes about 640. The client recorded one invalid reply in that run, which it corrected with a retry.
+In our live runs on 30 Nov, a full run took between 6.5 and 8 minutes on the free tier. The analysis took 5 to 6.5 minutes, the comparison with the beliefs 1 to 1.5 minutes and the question check 5 seconds. Most of that time is spent waiting for per-minute limits: 332 of the 384 seconds in the final run. The main limit is on Qwen's output. The free tier allows about 1,000 output tokens a minute, and each interview's extraction writes about 570. The client recorded no invalid replies in the final run. In an earlier run it recorded one, which it corrected with a retry.
 
 The recorded sample run is stored in the repository, so the hosted demo replays it without any model calls. Two kinds of step depend on what the founder types or decides:
 
@@ -53,6 +53,8 @@ These parts are plain code with no model involved:
 - the interview figures, such as the interviewer's share of the words;
 - the options at the third checkpoint and the evidence listed for and against each;
 - the screening of suggested questions;
+- the rule that turns a guess or promise about paying into a compliment;
+- the scoring against the test cases planted in the sample;
 - the report, the one-page summary and the exports.
 
 ## 2. AI used to build the project

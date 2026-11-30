@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Tuple
 import dotenv
 import streamlit
 
+from evidence_ledger import evaluation
 from evidence_ledger import idea_decision
 from evidence_ledger import interview_quality
 from evidence_ledger import language_model
@@ -28,6 +29,7 @@ from evidence_ledger import transcripts
 PROJECT_DIRECTORY = pathlib.Path(__file__).resolve().parent.parent
 SAMPLE_DIRECTORY = PROJECT_DIRECTORY / "data" / "sample_interviews"
 SAMPLE_CACHE_DIRECTORY = PROJECT_DIRECTORY / "data" / "sample_run_cache"
+PLANTED_CASES_PATH = SAMPLE_DIRECTORY / "planted_cases.json"
 RUNTIME_CACHE_DIRECTORY = PROJECT_DIRECTORY / "cache" / "language_model"
 API_KEY_NAME = "GROQ_API_KEY"
 FAKE_MODEL_VARIABLE = "EVIDENCE_LEDGER_FAKE_MODEL"
@@ -311,6 +313,38 @@ def build_uploaded_interviews(
 
     interviews.sort(key = lambda interview: interview.interview_identifier)
     return interviews, errors
+
+
+
+def score_sample_run(
+        analysis_result: schemas.AnalysisResult,
+        belief_checks: Optional[List[schemas.BeliefCheck]] = None,
+        question_check: Optional[schemas.QuestionReview] = None
+) -> schemas.PlantedCaseReport:
+    """
+    Score an analysis of the sample interviews against the test cases planted in them.
+
+    Parameters
+    ----------
+    analysis_result : AnalysisResult
+        The analysis of the ten sample interviews.
+    belief_checks : list of BeliefCheck, optional
+        The comparison of the sample founder's beliefs with the evidence, if made.
+    question_check : QuestionReview, optional
+        The check of the sample founder's planned questions, if made.
+
+    Returns
+    -------
+    PlantedCaseReport
+        The score for each kind of planted test case.
+    """
+
+    planted_cases = evaluation.load_planted_cases(planted_cases_path = str(PLANTED_CASES_PATH))
+    return evaluation.PlantedCaseEvaluator(planted_cases = planted_cases).evaluate(
+        analysis_result = analysis_result,
+        belief_checks = belief_checks,
+        question_check = question_check
+    )
 
 
 

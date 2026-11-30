@@ -14,6 +14,8 @@ We wrote the set so that it tests the agent's checks:
 - the customer groups are uneven (four designers, three developers, two copywriters, one photographer), so the breakdown by group has thin groups to point out;
 - fictional contact details (an `example.com` address and an all-zero phone number) exercise the personal-data scrub.
 
+`planted_cases.json` lists every test case we wrote into the set on purpose, with the interview and turn it is in. `evidence_ledger/evaluation.py` scores a run against it, and the app shows the score in the "Test cases" tab.
+
 `founder_beliefs.json` also holds the sample founder's planned interview questions, for the question check. They mix good questions with typical mistakes: a leading question, a question about price, a pitch, a yes-or-no question and a double question.
 
 ## File format

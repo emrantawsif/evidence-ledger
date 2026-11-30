@@ -101,6 +101,40 @@ def test_the_full_flow_produces_a_report_built_from_the_founders_decisions(app_t
 
 
 
+def test_the_sample_run_is_scored_against_its_planted_test_cases(app_test):
+
+    app_test.run()
+    app_test.button(key = "use_sample_beliefs").click().run()
+    app_test.button(key = "record_beliefs").click().run()
+    app_test.button(key = "run_analysis").click().run()
+
+    assert not app_test.exception
+    assert any("planted test cases" in markdown_element.value for markdown_element in app_test.markdown)
+
+
+
+def test_a_pasted_transcript_becomes_an_interview_once_mapped(app_test):
+
+    app_test.run()
+    app_test.radio(key = "interview_source").set_value("Upload my own transcripts").run()
+    app_test.text_area(key = "pasted_transcript").input(
+        "Emran: How do you keep track of unpaid invoices today?\n"
+        "Lena: A spreadsheet. I colour the row red when a client is late.\n"
+        "Emran: What happened the last time?"
+    ).run()
+
+    assert app_test.session_state["interviews"] is None
+    assert app_test.multiselect(key = "map_interviewers::Pasted transcript").value == ["Emran"]
+
+    app_test.text_input(key = "map_segment::Pasted transcript").input("Designers").run()
+
+    assert not app_test.exception
+    interviews = app_test.session_state["interviews"]
+    assert len(interviews) == 1 and interviews[0].segment == "Designers"
+    assert interviews[0].turns[1].text == "A spreadsheet. I colour the row red when a client is late."
+
+
+
 def test_a_changed_theme_decision_asks_for_a_new_comparison(app_test):
 
     app_test.run()

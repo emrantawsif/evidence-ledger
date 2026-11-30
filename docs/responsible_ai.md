@@ -15,6 +15,7 @@
 
 ## Known limitations
 
+- We measured the agent on 46 test cases we planted in the synthetic sample, and the final run found all of them (see the [Evaluation](evaluation.md)). We wrote both the interviews and the test cases, and real interviews are messier, so real results will be worse than this score.
 - Quote verification proves that the words were said, not that the model understood them. A quote can still be taken out of context, which is why the founder sees the quotes and not only the summaries.
 - The model can mislabel a statement, for example as an opinion when it describes past behaviour, or as a pain when it is a need.
 - The strength rules count people, not importance. One serious problem mentioned by two people can matter more than a minor annoyance mentioned by six.

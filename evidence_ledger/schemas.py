@@ -594,6 +594,35 @@ class SegmentAnalysis(pydantic.BaseModel):
 
 
 
+# Records for scoring a run against the test cases planted in the sample.
+
+class PlantedCaseScore(pydantic.BaseModel):
+    """
+    How many of one kind of planted test case a run found, with the misses and extra flags.
+    """
+
+    category: str
+    label: str
+    planted_count: int
+    found_count: int
+    missed: List[str] = pydantic.Field(default_factory = list)
+    extra: List[str] = pydantic.Field(default_factory = list)
+    borderline: List[str] = pydantic.Field(default_factory = list)
+
+
+
+class PlantedCaseReport(pydantic.BaseModel):
+    """
+    The score of a run against every planted test case.
+    """
+
+    scores: List[PlantedCaseScore]
+    planted_count: int
+    found_count: int
+    extra_count: int
+
+
+
 # Records for the founder's decision on the idea (human checkpoint 3).
 
 class DecisionOption(pydantic.BaseModel):

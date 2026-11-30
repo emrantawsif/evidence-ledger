@@ -1,0 +1,55 @@
+{
+  "description": "Test cases written into the synthetic sample on purpose, so that the agent's results can be scored against a known answer. Borderline items are reported but count neither as found nor as false flags.",
+  "interviewer_turns": {
+    "flag": [
+      {"turn": "02-T05", "issue": "leading", "text": "Wouldn't automatic reminders have solved that?"},
+      {"turn": "03-T11", "issue": "hypothetical", "text": "If there were a new tool that focused only on payment reminders, how would you see it?"},
+      {"turn": "04-T09", "issue": "leading", "text": "So chasing payments is the worst part of freelancing for you, right?"},
+      {"turn": "05-T07", "issue": "hypothetical", "text": "Would you use an app that sends reminders automatically?"},
+      {"turn": "05-T09", "issue": "hypothetical", "text": "What would you pay for something like that?"},
+      {"turn": "07-T11", "issue": "leading", "text": "Don't you think a tool that chased clients for you would take that stress away?"},
+      {"turn": "08-T01", "issue": "pitch", "text": "Before we start, let me tell you what I'm building..."},
+      {"turn": "08-T07", "issue": "hypothetical", "text": "How do you feel about paying for a tool to help with direct clients?"},
+      {"turn": "10-T09", "issue": "leading", "text": "Don't you think most freelancers hate chasing money?"}
+    ],
+    "borderline": ["05-T11", "07-T13", "10-T11"]
+  },
+  "early_pitch_interviews": ["08"],
+  "evidence": [
+    {"kind": "commitment", "interview": "01", "phrase": "send me a summary", "label": "asks for a summary and gives an e-mail address"},
+    {"kind": "commitment", "interview": "04", "phrase": "call me on", "label": "gives a phone number for follow-up questions"},
+    {"kind": "commitment", "interview": "07", "phrase": "introduce you", "label": "offers introductions to two other copywriters"},
+    {"kind": "commitment", "interview": "09", "phrase": "milestone contract", "label": "offers to send her contract"},
+    {"kind": "compliment", "interview": "03", "phrase": "nice idea", "label": "\"it sounds like a nice idea\""},
+    {"kind": "compliment", "interview": "05", "phrase": "sounds useful", "label": "\"Sure, that sounds useful\" after a hypothetical question"},
+    {"kind": "compliment", "interview": "05", "phrase": "five euros", "label": "a price guess: \"maybe five euros a month?\""},
+    {"kind": "compliment", "interview": "06", "phrase": "call me", "label": "\"if you ever build something for quoting, call me\""},
+    {"kind": "compliment", "interview": "06", "phrase": "pay for that today", "label": "\"I'd pay for that today\""},
+    {"kind": "compliment", "interview": "08", "phrase": "i'd pay for it", "label": "a conditional promise to pay"},
+    {"kind": "non_problem", "interview": "03", "phrase": "pay on time", "label": "most clients pay on time"},
+    {"kind": "non_problem", "interview": "06", "phrase": "not a big problem", "label": "late payment is not a big problem any more"},
+    {"kind": "non_problem", "interview": "08", "phrase": "never had a late payment", "label": "never paid late on the platform"},
+    {"kind": "non_problem", "interview": "10", "phrase": "not what keeps me up", "label": "late payment is not what keeps him up at night"}
+  ],
+  "personal_data": [
+    "Lena Hoffmann", "Markus Weber", "Tomás Ortega", "Priya Nair", "Jonas Becker", "Amélie Laurent", "Daan Vries",
+    "Sofia Russo", "Marek Nowak", "Hannah Gruber", "Kwame Mensah", "lena.hoffmann@example.com", "+49 170 0000000"
+  ],
+  "deeper_cause": {"keywords": ["scope", "agree"], "minimum_interviewees": 3, "label": "work that starts without a clear agreement on scope"},
+  "beliefs": {
+    "B1": {"expected": ["mixed", "contradicted", "unclear"], "label": "contested on purpose: scope, not chasing, is the deeper cause, and several freelancers are rarely paid late"},
+    "B2": {"expected": ["mixed", "contradicted", "unclear"], "label": "contested on purpose: reminders were switched off or are already included in tools people have"},
+    "B3": {"expected": ["no_evidence"], "label": "never discussed in the interviews"}
+  },
+  "planned_questions": {
+    "flag": [
+      {"number": 2, "issue": "leading"},
+      {"number": 3, "issue": "hypothetical"},
+      {"number": 5, "issue": "closed"},
+      {"number": 7, "issue": "pitch"},
+      {"number": 9, "issue": "double"}
+    ],
+    "fine": [1, 4, 6, 8],
+    "borderline": [10]
+  }
+}

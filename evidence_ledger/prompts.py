@@ -27,10 +27,10 @@ Rules:
    - "pain": a problem, frustration, cost or risk the interviewee experiences;
    - "workaround": what the interviewee does today to cope;
    - "need": something the interviewee wants, wishes for or says would help;
-   - "spending": money or time the interviewee already spends on a solution;
+   - "spending": money or time the interviewee already spends today, such as a named tool, fee or amount. A guess about what they would pay is not spending.
    - "non_problem": the interviewee says a problem does not affect them, is minor for them, or is already solved for them (for example "most of my clients pay on time"). Always extract these when they exist: they matter as much as pains.
-   - "commitment": the interviewee gives or agrees to something real during the interview: a follow-up meeting, an introduction to another person, a document or data, trying a prototype, a payment or a pre-order. Always extract these when they exist.
-   - "compliment": praise for an idea, or a promise or guess about future use or payment, for example "sounds useful", "I'd pay for that" or "maybe five euros a month". Always extract these when they exist, so that the founder sees them apart from real evidence.
+   - "commitment": the interviewee gives or agrees to something real during the interview: a follow-up meeting, an introduction to another person, a document or data, trying a prototype, a payment or a pre-order. An invitation to get in touch only if something gets built later ("call me if you ever build it") is a promise, not a commitment. Always extract these when they exist.
+   - "compliment": praise for an idea, or a promise, guess or condition about future use or payment, for example "sounds useful", "I'd pay for that", "maybe five euros a month" or "if it did X, I'd pay for it". Always extract these when they exist, so that the founder sees them apart from real evidence.
 5. "signal" is "behaviour" if the quote describes something that actually happened or that the interviewee actually does; a commitment is always "behaviour". It is "opinion" if the quote is a view, a wish, a prediction, a generalisation about other people, or an answer to a hypothetical question; a compliment is always "opinion".
 6. "summary" restates the quote neutrally in at most 15 words, without adding interpretation.
 7. Return at most {maximum_items} items, choosing the most informative ones. Skip greetings and small talk.

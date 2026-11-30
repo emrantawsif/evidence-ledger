@@ -81,6 +81,18 @@ def test_commitments_and_compliments_stay_out_of_the_themes(analysis_result):
 
 
 
+def test_guesses_about_paying_count_as_compliments(analysis_result):
+
+    # the fake labels "maybe five euros a month?" as spending and as an opinion, as a real model did once
+    price_guesses = [evidence_item for evidence_item in analysis_result.evidence if "five euros" in evidence_item.quote]
+
+    assert price_guesses
+    assert all(evidence_item.kind == "compliment" for evidence_item in price_guesses)
+    assert all(not (evidence_item.kind in ("spending", "commitment") and evidence_item.signal == "opinion") for evidence_item in analysis_result.evidence)
+    assert any("a guess or a promise" in note or "guesses or promises" in note for note in analysis_result.analysis_notes)
+
+
+
 def test_long_interviews_are_read_in_parts():
 
     long_answer = "I spend most of the week waiting for clients to approve the work before I can send any invoice at all. " * 12

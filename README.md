@@ -23,6 +23,7 @@ After the interviews, a founder has to turn hours of transcripts into a few conc
 ## Documentation
 
 - [Architecture](docs/architecture.png)
+- [Evaluation: the run scored against test cases planted in the sample](docs/evaluation.md)
 - [AI Disclosure Statement](docs/ai_disclosure.md)
 - [Time-Saved Report](docs/time_saved.md)
 - [Human judgment by design](docs/human_judgment.md)

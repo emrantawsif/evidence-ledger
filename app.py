@@ -381,6 +381,7 @@ def render_prepare_mode(client_parameters: dict, api_key_override: str):
         with streamlit.spinner("Checking your questions"):
             streamlit.session_state["question_check"] = question_reviewer.review_questions(question_texts = question_texts, beliefs = beliefs)
             streamlit.session_state["question_check_beliefs"] = beliefs
+            streamlit.session_state["question_check_is_sample"] = is_sample_list
 
     question_check = streamlit.session_state["question_check"]
     if question_check is None:
@@ -594,20 +595,31 @@ def render_upload_area(is_locked: bool):
             "Long interviews are read in parts so that each request fits the free tier's limits."
         )
 
+    pasted_text = streamlit.text_area(
+        "Or paste one transcript here",
+        key = "pasted_transcript",
+        height = 140,
+        disabled = is_locked,
+        placeholder = "Lena Hoffmann: I sent the invoice the same day...\nEmran: What happened in between?",
+        help = "Each line or block needs the speaker's name, as in the files above."
+    )
+
     if is_locked:
         return
 
     streamlit.session_state["loaded_source"] = "upload"
-    if not uploaded_files:
+    uploaded_transcripts = [(uploaded_file.name, uploaded_file.getvalue()) for uploaded_file in uploaded_files or []]
+    if pasted_text.strip():
+        uploaded_transcripts.append(("Pasted transcript", pasted_text.encode("utf-8")))
+
+    if not uploaded_transcripts:
         streamlit.session_state["interviews"] = None
         streamlit.session_state["interview_errors"] = []
         return
 
-    upload_signature = tuple((uploaded_file.name, uploaded_file.size) for uploaded_file in uploaded_files)
+    upload_signature = tuple((file_name, len(file_bytes), hash(file_bytes)) for file_name, file_bytes in uploaded_transcripts)
     if upload_signature != streamlit.session_state["upload_signature"]:
-        drafts, read_errors = app_support.prepare_uploaded_transcripts(
-            uploaded_transcripts = [(uploaded_file.name, uploaded_file.getvalue()) for uploaded_file in uploaded_files]
-        )
+        drafts, read_errors = app_support.prepare_uploaded_transcripts(uploaded_transcripts = uploaded_transcripts)
         streamlit.session_state["upload_drafts"] = drafts
         streamlit.session_state["upload_read_errors"] = read_errors
         streamlit.session_state["upload_signature"] = upload_signature
@@ -731,9 +743,15 @@ def render_analysis_step(client_parameters: dict, api_key_override: str):
         help = "Every model reply came from a stored live run of the sample, so there was nothing to wait for." if is_replayed else None
     )
 
-    group_tab, interest_tab, interview_tab, check_tab, call_tab = streamlit.tabs(
-        ["By customer group", "Commitments and compliments", "How the interviews went", "Quote checks", "AI calls"]
-    )
+    is_sample = streamlit.session_state["loaded_source"] == "sample"
+    tab_titles = ["By customer group", "Commitments and compliments", "How the interviews went", "Quote checks", "AI calls"]
+    if is_sample:
+        tab_titles.append("Test cases")
+    analysis_tabs = streamlit.tabs(tab_titles)
+    group_tab, interest_tab, interview_tab, check_tab, call_tab = analysis_tabs[:5]
+    if is_sample:
+        with analysis_tabs[5]:
+            render_planted_case_scores(analysis_result = analysis_result)
     with group_tab:
         render_segment_breakdown(segment_analysis = segment_analysis, themes = analysis_result.themes)
     with interest_tab:
@@ -962,6 +980,58 @@ def render_interview_feedback(analysis_result: schemas.AnalysisResult):
                     f"\"{app_support.escape_markdown(leading_question.question_text)}\"  \n"
                     f"  Try instead: *{app_support.escape_markdown(leading_question.neutral_rewrite)}*"
                 )
+
+
+
+def render_planted_case_scores(analysis_result: schemas.AnalysisResult):
+    """
+    Show how many of the test cases planted in the sample this run found, with every miss and extra flag.
+    """
+
+    comparison = streamlit.session_state["comparison"]
+    question_check = streamlit.session_state["question_check"] if streamlit.session_state.get("question_check_is_sample") else None
+    planted_case_report = app_support.score_sample_run(
+        analysis_result = analysis_result,
+        belief_checks = comparison["belief_checks"] if comparison is not None else None,
+        question_check = question_check
+    )
+
+    streamlit.markdown(
+        "We wrote the ten sample interviews ourselves and put known test cases into them: leading questions, commitments, "
+        "compliments, people for whom the problem does not exist, an early pitch, personal details and a deeper cause. "
+        "This tab compares the run with that known answer, so you can see how reliable the agent is instead of taking our word for it."
+    )
+    streamlit.markdown(
+        f"**This run found {planted_case_report.found_count} of {planted_case_report.planted_count} planted test cases**, "
+        f"with {planted_case_report.extra_count} extra flags for a person to judge."
+    )
+    if comparison is None or question_check is None:
+        missing_parts = []
+        if comparison is None:
+            missing_parts.append("the belief verdicts appear after step 5")
+        if question_check is None:
+            missing_parts.append("the question check counts once you check the sample founder's questions under Prepare interviews")
+        streamlit.caption("Not counted yet: " + "; ".join(missing_parts) + ".")
+
+    streamlit.dataframe(
+        [
+            {"Test case": score.label, "Planted": score.planted_count, "Found": score.found_count, "Extra flags": len(score.extra)}
+            for score in planted_case_report.scores
+        ],
+        hide_index = True
+    )
+
+    with streamlit.expander("Every miss and extra flag"):
+        has_details = False
+        for score in planted_case_report.scores:
+            detail_lines = [f"- Missed: {app_support.escape_markdown(text)}" for text in score.missed]
+            detail_lines += [f"- Extra flag: {app_support.escape_markdown(text)}" for text in score.extra]
+            detail_lines += [f"- Borderline, not counted: {app_support.escape_markdown(text)}" for text in score.borderline]
+            if detail_lines:
+                has_details = True
+                streamlit.markdown(f"**{score.label}**\n" + "\n".join(detail_lines))
+        if not has_details:
+            streamlit.caption("Nothing was missed and nothing extra was flagged.")
 
 
 

@@ -61,3 +61,11 @@ def test_the_recorded_sample_flow_replays_without_any_api_key(tmp_path):
     assert verified_count >= 0.95 * len(analysis_result.evidence)
     assert not any("no API key" in note for note in comparison["notes"])
     assert all(belief_check.explanation != "Not compared, because no API key is set." for belief_check in comparison["belief_checks"])
+
+    # the recorded run finds every test case planted in the sample; a new recording must not do worse
+    planted_case_report = app_support.score_sample_run(
+        analysis_result = analysis_result,
+        belief_checks = comparison["belief_checks"],
+        question_check = question_check
+    )
+    assert planted_case_report.found_count == planted_case_report.planted_count

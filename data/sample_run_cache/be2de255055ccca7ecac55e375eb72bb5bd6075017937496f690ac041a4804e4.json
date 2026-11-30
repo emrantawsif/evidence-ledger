@@ -1,8 +1,0 @@
-{
-  "step_name": "next_questions",
-  "model_name": "openai/gpt-oss-120b",
-  "content": "{\"questions\":[{\"target_identifier\":\"THEME-7\",\"question\":\"Tell me about the last time you turned a time log into an invoice without manual calculations.\"},{\"target_identifier\":\"THEME-7\",\"question\":\"What steps did you take when a client asked for a contract template you didn’t have ready?\"},{\"target_identifier\":\"THEME-8\",\"question\":\"Describe a recent situation where you sent a payment reminder that strained your relationship with a client.\"},{\"target_identifier\":\"THEME-8\",\"question\":\"How did you handle a client who reacted negatively to your final payment notice?\"},{\"target_identifier\":\"B1\",\"question\":\"Tell me about the most time‑consuming effort you made to collect a late payment last month.\"},{\"target_identifier\":\"B1\",\"question\":\"What actions did you take when a client repeatedly missed payment deadlines?\"},{\"target_identifier\":\"B2\",\"question\":\"Have you ever subscribed to a service that automatically sent payment reminders? What was the outcome?\"},{\"target_identifier\":\"B2\",\"question\":\"Describe a time you chose to pay for a tool that handled payment follow‑ups for you.\"},{\"target_identifier\":\"B3\",\"question\":\"Tell me about a recent experience where an invoicing software’s features confused you or slowed your workflow.\"},{\"target_identifier\":\"B3\",\"question\":\"What specific tasks did you avoid because the invoicing tool felt too complex?\"}]}",
-  "prompt_tokens": 386,
-  "completion_tokens": 1128,
-  "created_at": "2026-11-30T16:09:47+00:00"
-}

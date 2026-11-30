@@ -165,6 +165,7 @@ class EvidenceLedgerPipeline:
                     analysis_notes = analysis_notes
                 )
             )
+        self.__reclassify_guesses_as_compliments(evidence = evidence, analysis_notes = analysis_notes)
 
         report_progress("Checking the interviewer's questions for bias", len(interviews) / step_count)
         leading_questions = self.__find_leading_questions(interviews = interviews, analysis_notes = analysis_notes)
@@ -560,6 +561,28 @@ class EvidenceLedgerPipeline:
             )
 
         return evidence_items
+
+
+    def __reclassify_guesses_as_compliments(
+            self,
+            evidence: List[schemas.EvidenceItem],
+            analysis_notes: List[str]
+    ):
+
+        # money actually spent and commitments actually made are behaviour by definition; labelled as opinions, they are guesses or promises
+        reclassified_count = 0
+        for evidence_item in evidence:
+            if evidence_item.kind in ("spending", "commitment") and evidence_item.signal == "opinion":
+                evidence_item.kind = "compliment"
+                reclassified_count += 1
+
+        if reclassified_count == 1:
+            analysis_notes.append("1 statement about paying or helping was a guess or a promise rather than something that happened, so it counts as a compliment.")
+        elif reclassified_count > 1:
+            analysis_notes.append(
+                f"{reclassified_count} statements about paying or helping were guesses or promises rather than something that happened, "
+                "so they count as compliments."
+            )
 
 
     def __split_long_interview(self, interview: schemas.Interview) -> List[List[schemas.InterviewTurn]]:
