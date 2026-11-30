@@ -18,6 +18,7 @@ font = "sans-serif"
 headingFont = "serif"
 headingFontWeights = [600, 600, 600, 600, 600, 600]
 baseRadius = "0.5rem"
+metricValueFontSize = "1.75rem"
 greenColor = "#2f7d4f"
 orangeColor = "#b26b12"
 redColor = "#b4443a"
