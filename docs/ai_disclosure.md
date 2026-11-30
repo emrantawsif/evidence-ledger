@@ -15,7 +15,7 @@ Only free models are used at runtime. All of them are open-weight, served throug
 
 ### Calls and tokens per run (measured)
 
-These are the tokens per step for the 10 sample interviews, measured on 30 Nov 2026 in the live run that is stored in the repository:
+These are the tokens per step for the 10 sample interviews, measured on 30 Nov 2026 in the live calls whose replies are stored in the repository. The analysis ran at 03:30; the last two steps were run again at 03:55, after a fix that keeps them on gpt-oss-120b:
 
 | Step | Calls | Model | Prompt tokens | Completion tokens |
 |---|---|---|---|---|
