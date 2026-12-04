@@ -8,7 +8,7 @@ We measured it on the sample round: 10 interviews with about 2,650 words of conv
 
 ## Before: doing it by hand (estimated)
 
-The manual time is our step-by-step estimate, not a timed study. A timed test by a team member is planned, and its results will replace the estimates in this report.
+The manual time is our step-by-step estimate, not a timed study.
 
 | Step | Assumption | Time |
 |---|---|---|
@@ -49,4 +49,4 @@ The run also does checks that a quick manual pass often skips. In the sample run
 
 ## How to check these figures
 
-The app shows every model call, with its tokens, under "AI calls". The manual estimate can be checked by timing a manual analysis of two or three of the sample interviews and scaling up; our own one-hour test does exactly that.
+The app shows every model call, with its tokens, under "AI calls". The manual estimate can be checked by timing a manual analysis of two or three of the sample interviews and scaling up.
