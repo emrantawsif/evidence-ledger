@@ -72,6 +72,22 @@ def test_the_built_in_rules_name_each_kind_of_problem():
 
 
 
+def test_a_follow_up_about_the_same_event_is_not_a_second_question():
+
+    same_story_questions = [
+        "When did you last lose a client, and what happened?",
+        "Think of the last invoice that was paid late. When was it, and what did you do?",
+        "Tell me about the last time a client paid late and what you did about it."
+    ]
+    for question_text in same_story_questions:
+        assert interview_quality.review_planned_question(question_text = question_text)[0] == "none", question_text
+
+    # a second question about something else is still flagged
+    assert interview_quality.review_planned_question(question_text = "What do you use today and what does it cost?")[0] == "double"
+    assert interview_quality.review_planned_question(question_text = "When did you last lose a client, and how do you find new ones?")[0] == "double"
+
+
+
 def test_the_model_review_is_combined_with_the_rules():
 
     question_reviewer = question_review.QuestionReviewer(language_model_client = fakes.FakeLanguageModelClient())

@@ -37,9 +37,10 @@ PITCH_RULE = (
     "pitch"
 )
 
-# "and why?" is left out on purpose: asking for the reason behind an answer is a natural follow-up, not a second question
+# follow-ups about the same event are left out on purpose: "and why?", "and what happened?" and "and what did you do?"
+# ask for the rest of one story, as in "When did you last lose a client, and what happened?", not for a second answer
 DOUBLE_QUESTION_PATTERN = re.compile(
-    r"\?.*\?|\b(and|or) (how|what|when|where|who|do|does|did|would|will|can|is|are)\b",
+    r"\?.*\?|\b(and|or) (?!what (happened|did you do|you did)\b)(how|what|when|where|who|do|does|did|would|will|can|is|are)\b",
     flags = re.IGNORECASE
 )
 # prompts such as "Tell me about..." are questions in all but punctuation
