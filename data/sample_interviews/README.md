@@ -1,6 +1,6 @@
 # Sample interviews (synthetic)
 
-These ten customer-discovery interviews are synthetic. Every person, contact detail and conversation is fictional. They were written for this demo with an AI assistant (Claude, Anthropic), as declared in the project's AI Disclosure Statement. No real interview data is used anywhere in this project.
+These ten customer-discovery interviews are synthetic. Every person, contact detail and conversation is fictional. They were written for this demo with an AI assistant, as declared in the project's AI Disclosure Statement. No real interview data is used anywhere in this project.
 
 The scenario: a founder is exploring "a tool that automatically chases late invoices for freelancers", and has talked to ten freelancers in four segments (designers, developers, copywriters and a photographer).
 

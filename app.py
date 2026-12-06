@@ -347,7 +347,7 @@ def render_sidebar() -> Tuple[dict, str]:
         streamlit.button("Start over", key = "start_over", on_click = start_over)
         streamlit.caption(
             "Built for the AI Agents for Founders Challenge (HETIC 2026). Runs only on free models. "
-            "The code, tests and sample interviews were written with the help of Claude Code (Anthropic), as declared in the AI Disclosure Statement."
+            "The AI tools used to build it, and what each one did, are listed in the AI Disclosure Statement."
         )
 
     return client_parameters, api_key_override
