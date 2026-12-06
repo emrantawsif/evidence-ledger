@@ -69,7 +69,7 @@ The sample interviews are synthetic. Claude Code wrote them for this project, an
 
 ### The demo video
 
-- Narration: the voice is generated locally with Piper, an open-source text-to-speech engine, using the public-domain "Cori" voice (trained on LibriVox recordings). Claude Code wrote the narration text, and the team reviewed it.
+- Narration: Emranul read and recorded the narration, on a local recording page that Claude Code wrote. Claude Code wrote the narration text, and the team reviewed it. Before the recording, a local open-source text-to-speech engine (Piper, with the public-domain "Cori" voice) read the text for a draft preview; that voice is not in the submitted video.
 - Recording: Playwright drives the real app through one complete run of the sample, including the human checkpoints.
-- Editing: the video was assembled with ffmpeg by scripts that Claude Code wrote.
-- No paid AI was used to produce the video.
+- Editing: the video was assembled with ffmpeg by scripts that Claude Code wrote. The same scripts shortened long pauses in the narration, removed key clicks and evened out its volume; they use no AI.
+- No AI generated the voice or the pictures in the submitted video.
