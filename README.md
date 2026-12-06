@@ -2,7 +2,7 @@
 
 Evidence Ledger helps founders plan customer-discovery interviews and analyse them. We built it for the AI Agents for Founders Challenge (HETIC 2026).
 
-Status: the agent, the web app and the tests are finished. The link to the hosted demo will be added before submission.
+Live demo: https://evidence-ledger.streamlit.app (no sign-up). If the app is asleep, click the button to wake it up and wait about 30 seconds.
 
 ## What it does
 
