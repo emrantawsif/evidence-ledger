@@ -67,3 +67,7 @@ The sample interviews in `data/sample_interviews` are synthetic, and every perso
 ## AI-assisted development
 
 The challenge allows AI-assisted building when it is declared. The AI tools we used, and what each one did, are listed in the [AI Disclosure Statement](docs/ai_disclosure.md).
+
+## Licence
+
+MIT; see [LICENSE](LICENSE).
